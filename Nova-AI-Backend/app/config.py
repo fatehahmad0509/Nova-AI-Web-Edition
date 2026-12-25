@@ -21,9 +21,7 @@ class Settings(BaseSettings):
 
     # Groq
     groq_api_key: str
-    groq_model: str = "qwen/qwen3-32b"
-    # Used instead of groq_model for turns that include an image (Qwen3 is text-only)
-    groq_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    groq_model: str = "qwen/qwen3.8-27b"
     groq_temperature: float = 0.7
     groq_max_output_tokens: int = 2048
     groq_system_prompt: str = "You are Nova, a helpful, friendly AI assistant."

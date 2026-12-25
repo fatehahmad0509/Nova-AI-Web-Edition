@@ -48,7 +48,6 @@ class GroqConfig:
     """Configurable generation parameters for a single request."""
 
     model: str = settings.groq_model
-    vision_model: str = settings.groq_vision_model
     temperature: float = settings.groq_temperature
     max_output_tokens: int = settings.groq_max_output_tokens
     system_prompt: str = settings.groq_system_prompt
@@ -237,7 +236,7 @@ class GroqService:
         including `new_user_message`, which is sent as the latest turn).
         If `image_bytes`/`image_mime_type` are given, the image is attached
         to this turn only (older turns are never replayed with their
-        images) and the vision model is used for the turn. `user_context`
+        images). `user_context`
         is free-form info about the user, injected into the system prompt
         so Nova can personalize its reply. `web_search_allowed` controls
         whether the web_search tool is offered at all (False when the user
@@ -250,15 +249,14 @@ class GroqService:
         try:
             search_tool_offered = web_search_allowed and await self._should_offer_search(new_user_message)
 
+            model = self._config.model
             if image_bytes is not None:
-                model = self._config.vision_model
                 b64 = base64.b64encode(image_bytes).decode("ascii")
                 user_content: str | list = [
                     {"type": "text", "text": new_user_message},
                     {"type": "image_url", "image_url": {"url": f"data:{image_mime_type};base64,{b64}"}},
                 ]
             else:
-                model = self._config.model
                 user_content = new_user_message
 
             messages: list[dict] = [
