@@ -6,8 +6,8 @@ Flow for POST /chat:
     3. Load conversation history (Redis cache -> Postgres fallback)
     4. Check the user's daily token budget (skipped for developer plan)
     5. Save the user message
-    6. Build Gemini context and generate a reply
-    7. Record actual Gemini token usage for today
+    6. Build Groq context and generate a reply
+    7. Record actual Groq token usage for today
     8. Save the assistant message
     9. Invalidate related caches
     10. Return the result
@@ -24,7 +24,7 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
 from app.schemas.conversation import ConversationRead, MessageRead
 from app.services.cache_service import CacheService, conversation_messages_key, user_conversations_key
-from app.services.gemini_service import GeminiService, GeminiServiceError
+from app.services.groq_service import GroqService, GroqServiceError
 from app.services.token_service import TokenService
 from app.utils.image_input import decode_base64_image
 from app.utils.title_generator import generate_title
@@ -34,15 +34,15 @@ logger = get_logger(__name__)
 
 
 class ChatService:
-    """Coordinates repositories, cache, Gemini, and token budgets for chat."""
+    """Coordinates repositories, cache, Groq, and token budgets for chat."""
 
-    # How many of the most recent messages get resent to Gemini as history
+    # How many of the most recent messages get resent to Groq as history
     # each turn. Keeps per-turn cost bounded in long conversations instead of
     # growing with every message ever sent in the conversation.
     _MAX_HISTORY_MESSAGES = 20
 
     # Rough fixed overhead (system prompt + web_search tool schema + search
-    # instructions) that Gemini bills on *every* call regardless of message
+    # instructions) that Groq bills on *every* call regardless of message
     # content — used only to make the pre-flight budget check realistic.
     _FIXED_PROMPT_OVERHEAD_TOKENS = 150
 
@@ -51,13 +51,13 @@ class ChatService:
         conversation_repo: ConversationRepository,
         message_repo: MessageRepository,
         cache: CacheService,
-        gemini: GeminiService,
+        groq: GroqService,
         token_service: TokenService,
     ):
         self._conversations = conversation_repo
         self._messages = message_repo
         self._cache = cache
-        self._gemini = gemini
+        self._groq = groq
         self._tokens = token_service
 
     async def _get_owned_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID) -> Conversation:
@@ -115,7 +115,7 @@ class ChatService:
         Raises TokenLimitExceededError before any message is persisted if
         the user's daily token budget would be exceeded. If image_base64 /
         image_mime_type are provided, the image is validated, sent to
-        Gemini for this turn, and stored alongside the user message.
+        Groq for this turn, and stored alongside the user message.
         """
         is_new_conversation = conversation_id is None
 
@@ -128,38 +128,38 @@ class ChatService:
             conversation = await self._conversations.create(
                 user_id=user.id, title=generate_title(message_text)
             )
-            title_task = asyncio.create_task(self._gemini.generate_title(message_text))
+            title_task = asyncio.create_task(self._groq.generate_title(message_text))
         else:
             conversation = await self._get_owned_conversation(conversation_id, user.id)
 
         # Load history BEFORE saving the new user message, so it isn't duplicated.
         history = [] if is_new_conversation else await self._load_history(conversation.id)
 
-        # The full history is resent to Gemini on *every* turn (it has no
+        # The full history is resent to Groq on *every* turn (it has no
         # server-side session), so an untruncated history makes cost grow
         # without bound as a conversation gets longer. Cap it to the most
         # recent messages — plenty of context for a chat assistant.
-        history_for_gemini = history[-self._MAX_HISTORY_MESSAGES :]
+        history_for_llm = history[-self._MAX_HISTORY_MESSAGES :]
 
         image_bytes: bytes | None = None
         if image_base64 and image_mime_type:
             image_bytes = decode_base64_image(image_base64, image_mime_type)
 
         # Rough pre-flight estimate used only to gate the request before an
-        # expensive Gemini call. Besides the message text itself, every call
+        # expensive Groq call. Besides the message text itself, every call
         # also carries a fixed system-prompt/tool-schema overhead plus the
-        # user's "about me" details (capped at GeminiService's injection
+        # user's "about me" details (capped at GroqService's injection
         # limit) — include both so the daily-limit check isn't wildly more
         # optimistic than what actually gets billed.
         estimated_tokens = estimate_tokens_for_messages(
-            *(m.content for m in history_for_gemini),
+            *(m.content for m in history_for_llm),
             message_text,
-            user.details[: GeminiService.MAX_USER_CONTEXT_CHARS] if user.details else "",
+            user.details[: GroqService.MAX_USER_CONTEXT_CHARS] if user.details else "",
         )
         estimated_tokens += self._FIXED_PROMPT_OVERHEAD_TOKENS
         if image_bytes is not None:
             # Rough fixed allowance for image tokens; the authoritative count
-            # still comes from Gemini's own usage_metadata after the call.
+            # still comes from Groq's own usage after the call.
             estimated_tokens += 300
         await self._tokens.check_limit(user, estimated_tokens)
 
@@ -173,14 +173,14 @@ class ChatService:
 
         # The actual remaining search quota, not just a yes/no gate — a
         # single turn can call web_search more than once (see
-        # GeminiService.generate_reply's retry loop), so Gemini needs to
+        # GroqService.generate_reply's retry loop), so Groq needs to
         # know exactly how many it's allowed to actually run this turn to
         # avoid blowing past the daily cap mid-turn.
         search_allowance = await self._tokens.get_search_allowance(user)
 
         try:
-            reply = await self._gemini.generate_reply(
-                history_for_gemini,
+            reply = await self._groq.generate_reply(
+                history_for_llm,
                 message_text,
                 image_bytes=image_bytes,
                 image_mime_type=image_mime_type if image_bytes is not None else None,
@@ -188,10 +188,10 @@ class ChatService:
                 web_search_allowed=search_allowance > 0,
                 max_web_searches=search_allowance,
             )
-        except GeminiServiceError:
+        except GroqServiceError:
             if title_task is not None:
                 title_task.cancel()
-            logger.error("Gemini generation failed for conversation_id=%s", conversation.id)
+            logger.error("Groq generation failed for conversation_id=%s", conversation.id)
             raise
 
         await self._tokens.record_usage(

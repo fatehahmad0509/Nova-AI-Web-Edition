@@ -19,14 +19,16 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 1440
     refresh_token_expire_days: int = 30
 
-    # Gemini
-    gemini_api_key: str
-    gemini_model: str = "gemini-3.1-flash-lite"
-    gemini_temperature: float = 0.7
-    gemini_max_output_tokens: int = 2048
-    gemini_system_prompt: str = "You are Nova, a helpful, friendly AI assistant."
-    # Toggle for the Google Search grounding tool (env: GEMINI_WEB_SEARCH_ENABLED)
-    gemini_web_search_enabled: bool = True
+    # Groq
+    groq_api_key: str
+    groq_model: str = "qwen/qwen3-32b"
+    # Used instead of groq_model for turns that include an image (Qwen3 is text-only)
+    groq_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    groq_temperature: float = 0.7
+    groq_max_output_tokens: int = 2048
+    groq_system_prompt: str = "You are Nova, a helpful, friendly AI assistant."
+    # Toggle for the web search (Tavily) tool (env: GROQ_WEB_SEARCH_ENABLED)
+    groq_web_search_enabled: bool = True
 
     # Tavily (web search)
     tavily_api_key: str = ""

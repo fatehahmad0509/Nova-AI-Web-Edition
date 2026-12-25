@@ -26,11 +26,11 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # "user" | "assistant"
     content: Mapped[str] = mapped_column(Text, nullable=False)
     # Optional image attached to a user message (base64-encoded), so it can be
-    # replayed in the conversation detail view. Never sent back to Gemini for
+    # replayed in the conversation detail view. Never sent back to Groq for
     # older turns -- only the turn it was originally attached to is analyzed.
     image_base64: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_mime_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    # Web sources Gemini cited when it used Google Search grounding for this
+    # Web sources Groq cited when it used web search for this
     # (assistant) turn, e.g. [{"title": ..., "url": ...}, ...]. None/empty
     # when the turn didn't trigger a search.
     sources: Mapped[list | None] = mapped_column(JSON, nullable=True)

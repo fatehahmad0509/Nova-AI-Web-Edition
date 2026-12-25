@@ -2,8 +2,8 @@
 
 This does not need to be exact — it only needs to catch requests that
 would clearly blow through the remaining daily budget before an
-expensive Gemini call is made. The authoritative token count used to
-record usage always comes from Gemini's own `usage_metadata`.
+expensive Groq call is made. The authoritative token count used to
+record usage always comes from Groq's own `usage`.
 """
 _CHARS_PER_TOKEN = 4
 

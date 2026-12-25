@@ -11,7 +11,7 @@ from app.db.types import GUID
 
 
 class DailyTokenUsage(Base):
-    """Aggregated Gemini token usage for a single user on a single day."""
+    """Aggregated Groq token usage for a single user on a single day."""
 
     __tablename__ = "daily_token_usage"
     __table_args__ = (

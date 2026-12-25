@@ -12,11 +12,11 @@ from app.repositories.token_usage_repository import TokenUsageRepository
 
 
 class TokenService:
-    """Enforces daily token budgets and records Gemini usage per user."""
+    """Enforces daily token budgets and records Groq usage per user."""
 
     # Effective allowance handed back for plans with no daily search cap
     # (currently just the developer plan). Only needs to be >= the max
-    # number of web_search calls GeminiService will ever attempt in a
+    # number of web_search calls GroqService will ever attempt in a
     # single turn (its retry loop caps at 3) — it does not need to be
     # (and, to avoid float/int overflow issues, must not be) infinite.
     _UNLIMITED_SEARCH_ALLOWANCE = 1_000
@@ -43,7 +43,7 @@ class TokenService:
         """How many web searches the user may actually run *this turn*.
 
         This is the number of searches still left in today's quota, not
-        just a yes/no gate: GeminiService's tool-call loop can invoke
+        just a yes/no gate: GroqService's tool-call loop can invoke
         web_search more than once in a single turn (e.g. a question that
         needs two lookups), and passing only a boolean let a single turn
         run past the remaining quota as long as the user had at least one
@@ -64,7 +64,7 @@ class TokenService:
     async def can_search(self, user: User) -> bool:
         """Whether the user has at least one web search remaining today.
 
-        Used to decide whether to offer the web_search tool to Gemini at
+        Used to decide whether to offer the web_search tool to Groq at
         all for this turn. Does NOT by itself cap how many searches run
         within that turn — see `get_search_allowance` for that.
         """
@@ -77,5 +77,5 @@ class TokenService:
         completion_tokens: int,
         search_count: int = 0,
     ) -> None:
-        """Persist a completed request's Gemini token usage for today."""
+        """Persist a completed request's Groq token usage for today."""
         await self._usage_repo.increment_today(user_id, prompt_tokens, completion_tokens, search_count)

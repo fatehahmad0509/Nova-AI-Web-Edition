@@ -145,7 +145,7 @@ async def test_chat_image_requires_both_fields(client, unique_email):
 
 
 async def test_chat_persists_web_search_sources(client, unique_email):
-    """When Gemini grounds its reply with a web search, sources are saved
+    """When Groq grounds its reply with a web search, sources are saved
     on the assistant message and returned in the chat response."""
     headers = await _auth_headers(client, unique_email)
 

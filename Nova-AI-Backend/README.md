@@ -1,13 +1,13 @@
 # Nova-AI-Backend
 
-Nova-AI-Backend is a robust, high-performance API service built with FastAPI, designed to power advanced AI-driven conversational interfaces. It integrates Google's Gemini AI and Tavily for web-search-grounded responses, complete with user authentication, conversation management, and token usage tracking.
+Nova-AI-Backend is a robust, high-performance API service built with FastAPI, designed to power advanced AI-driven conversational interfaces. It integrates Groq (Qwen3) and Tavily for web-search-grounded responses, complete with user authentication, conversation management, and token usage tracking.
 
 ---
 
 ## 🚀 Features
 
 *   **Authentication & Security**: Secure JWT-based authentication with registration, login, and token refresh workflows.
-*   **AI Conversational Engine**: Integration with Google Gemini for intelligent text generation.
+*   **AI Conversational Engine**: Integration with Groq for intelligent text generation.
 *   **Web Search Grounding**: Real-time web search capabilities powered by Tavily to provide up-to-date information.
 *   **Usage Tracking**: Granular tracking of prompt/completion tokens and search request counts per user/plan.
 *   **Conversation Management**: Persistent storage for chat history, including support for image inputs.
@@ -24,7 +24,7 @@ Nova-AI-Backend is a robust, high-performance API service built with FastAPI, de
 *   **Database**: PostgreSQL (via SQLAlchemy 2.0 & AsyncPG)
 *   **Migrations**: [Alembic](https://alembic.sqlalchemy.org/)
 *   **Caching/Rate Limiting**: [Redis](https://redis.io/)
-*   **AI Integration**: [Google Generative AI](https://ai.google.dev/), [Tavily AI](https://tavily.com/)
+*   **AI Integration**: [Groq](https://groq.com/), [Tavily AI](https://tavily.com/)
 *   **Containerization**: Docker & Docker Compose
 
 ---
@@ -38,7 +38,7 @@ Copy the `env.example` file to `.env` and configure the following variables:
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis connection URL |
 | `JWT_SECRET` | Secret key for JWT signing |
-| `GEMINI_API_KEY` | Google Gemini API credentials |
+| `GROQ_API_KEY` | Groq API credentials |
 | `TAVILY_API_KEY` | Tavily API key for web search |
 | `FRONTEND_ORIGIN` | Allowed CORS origin (default: http://localhost:3000) |
 
@@ -75,7 +75,7 @@ Nova-AI-Backend/
 │   ├── models/         # SQLAlchemy database models
 │   ├── repositories/   # Data access layer
 │   ├── schemas/        # Pydantic validation models
-│   ├── services/       # Business logic (Gemini, Tavily, Auth)
+│   ├── services/       # Business logic (Groq, Tavily, Auth)
 │   └── utils/          # Helpers (image processing, token estimation)
 ├── tests/              # Pytest suites
 ├── Dockerfile          # Container definition

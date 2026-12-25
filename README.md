@@ -4,7 +4,7 @@ Nova AI is a comprehensive AI-powered assistant platform featuring chat capabili
 
 ## ✨ Features
 
-- **Conversational AI:** Powered by Google Gemini with customizable system prompts.
+- **Conversational AI:** Powered by Groq with customizable system prompts.
 - **Web Search Integration:** Real-time information retrieval via Tavily search grounding.
 - **Image Support:** Ability to process and analyze images within chat interactions.
 - **Token Usage Tracking:** Detailed daily monitoring of prompt and completion token usage.
@@ -19,7 +19,7 @@ Nova AI is a comprehensive AI-powered assistant platform featuring chat capabili
 - **Framework:** [FastAPI](https://fastapi.tiangolo.com/)
 - **Database:** PostgreSQL (managed via SQLAlchemy & Alembic)
 - **Caching/Queue:** Redis
-- **LLM Engine:** Google Generative AI (Gemini)
+- **LLM Engine:** Groq (Qwen3)
 - **Search Tool:** Tavily API
 - **Auth:** PyJWT & bcrypt
 
@@ -38,7 +38,7 @@ Nova AI is a comprehensive AI-powered assistant platform featuring chat capabili
 ### Backend Setup
 1. Navigate to `Nova-AI-Backend/`.
 2. Create a `.env` file based on `env.example`.
-3. Configure your `DATABASE_URL` (Neon PostgreSQL recommended), `GEMINI_API_KEY`, and `TAVILY_API_KEY`.
+3. Configure your `DATABASE_URL` (Neon PostgreSQL recommended), `GROQ_API_KEY`, and `TAVILY_API_KEY`.
 4. Run the services using Docker:
    ```bash
    docker-compose up --build
@@ -64,7 +64,7 @@ The following environment variables are required for the application to function
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis instance URL |
 | `JWT_SECRET` | Secret key for signing tokens |
-| `GEMINI_API_KEY` | Google Gemini API key |
+| `GROQ_API_KEY` | Groq API key |
 | `TAVILY_API_KEY` | Tavily API key for web search |
 | `FRONTEND_ORIGIN` | Allowed CORS origin (default: localhost:3000) |
 

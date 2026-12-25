@@ -1,7 +1,7 @@
 """Shared pytest fixtures.
 
 Tests run against an in-memory SQLite database (via aiosqlite) so the
-suite has no external dependencies. Redis, Gemini, and SMTP calls are
+suite has no external dependencies. Redis, Groq, and SMTP calls are
 faked with lightweight in-memory doubles.
 """
 import os
@@ -10,7 +10,7 @@ import uuid
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("JWT_SECRET", "test-secret-key-for-pytest-only")
-os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
+os.environ.setdefault("GROQ_API_KEY", "test-groq-key")
 
 import pytest
 import pytest_asyncio
@@ -21,7 +21,7 @@ import app.models  # noqa: F401 (registers all models on Base.metadata)
 from app.db.base import Base
 from app.db.session import get_db
 from app.services.cache_service import CacheService, get_cache_service
-from app.services.gemini_service import GeminiReply, GeminiService, get_gemini_service
+from app.services.groq_service import GroqReply, GroqService, get_groq_service
 
 
 class FakeCacheService(CacheService):
@@ -46,12 +46,12 @@ class FakeCacheService(CacheService):
         return self._counters[key]
 
 
-class FakeGeminiService(GeminiService):
-    """Deterministic stand-in for the Gemini API during tests.
+class FakeGroqService(GroqService):
+    """Deterministic stand-in for the Groq API during tests.
 
     Always reports a fixed, predictable token usage (60 prompt + 40
     completion = 100 total) so daily-limit tests can reason about exact
-    numbers without depending on real Gemini billing.
+    numbers without depending on real Groq billing.
     """
 
     def __init__(self):
@@ -66,14 +66,14 @@ class FakeGeminiService(GeminiService):
         user_context: str | None = None,
         web_search_allowed: bool = True,
         max_web_searches: int = 3,
-    ) -> GeminiReply:
+    ) -> GroqReply:
         text = f"Echo: {new_user_message}"
         if image_bytes is not None:
             text += " [saw image]"
         if user_context:
             text += f" [knows: {user_context}]"
 
-        # Simulate Gemini deciding to use Google Search grounding when the
+        # Simulate Groq deciding to use web search when the
         # message contains a trigger word and search is allowed, so tests
         # can exercise the sources-persistence and quota-gating paths
         # without calling the real API. Also respects max_web_searches so
@@ -84,7 +84,7 @@ class FakeGeminiService(GeminiService):
             sources = [{"title": "Example Source", "url": "https://example.com/article"}]
             search_count = 1
 
-        return GeminiReply(
+        return GroqReply(
             text=text,
             prompt_tokens=60,
             completion_tokens=40,
@@ -120,7 +120,7 @@ async def client(test_engine):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_cache_service] = lambda: fake_cache
-    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService()
+    app.dependency_overrides[get_groq_service] = lambda: FakeGroqService()
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:

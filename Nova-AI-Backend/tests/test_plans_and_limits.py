@@ -24,7 +24,7 @@ async def test_new_user_defaults_to_free_plan_and_not_blocked(client, unique_ema
 async def test_daily_token_limit_blocks_second_request(client, unique_email, monkeypatch):
     import app.core.plans as plans
 
-    # FakeGeminiService always reports 100 total tokens per call. Every
+    # FakeGroqService always reports 100 total tokens per call. Every
     # pre-flight estimate also carries chat_service's fixed system-prompt
     # overhead (150 tokens) on top of the ~1-token estimate for "Hi", so the
     # limit needs enough headroom for that first check to pass (~151) while

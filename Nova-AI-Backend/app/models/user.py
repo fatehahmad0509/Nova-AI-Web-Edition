@@ -31,7 +31,7 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     # Free-form info the user shares about themselves (name, age, preferences,
-    # etc.) so Nova can personalize replies. Sent to Gemini as context on
+    # etc.) so Nova can personalize replies. Sent to Groq as context on
     # every chat turn.
     details: Mapped[str | None] = mapped_column(Text, nullable=True)
 

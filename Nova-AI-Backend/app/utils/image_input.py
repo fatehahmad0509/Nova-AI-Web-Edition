@@ -2,7 +2,7 @@
 
 Images arrive from clients as base64 strings (optionally as a data URL,
 e.g. "data:image/png;base64,...."). This module turns that into raw bytes
-Gemini can consume, while rejecting anything malformed, oversized, or of
+Groq can consume, while rejecting anything malformed, oversized, or of
 an unsupported type before it ever reaches the model.
 """
 import base64
@@ -11,13 +11,11 @@ import binascii
 from app.config import settings
 from app.core.exceptions import InvalidImageError
 
-# Mime types Gemini's vision models accept.
+# Mime types accepted for vision input.
 SUPPORTED_IMAGE_MIME_TYPES = {
     "image/png",
     "image/jpeg",
     "image/webp",
-    "image/heic",
-    "image/heif",
 }
 
 

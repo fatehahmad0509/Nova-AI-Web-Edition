@@ -16,7 +16,7 @@ from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.conversation import ConversationDetailRead, ConversationRead, MessageRead
 from app.services.cache_service import CacheService, get_cache_service
 from app.services.chat_service import ChatService
-from app.services.gemini_service import GeminiService, GeminiServiceError, get_gemini_service
+from app.services.groq_service import GroqService, GroqServiceError, get_groq_service
 from app.services.token_service import TokenService
 
 router = APIRouter(tags=["chat"])
@@ -27,23 +27,23 @@ _CHAT_RATE_LIMIT = Depends(rate_limit("chat", limit=20, window_seconds=60, by="u
 def get_chat_service(
     db: AsyncSession = Depends(get_db),
     cache: CacheService = Depends(get_cache_service),
-    gemini: GeminiService = Depends(get_gemini_service),
+    groq: GroqService = Depends(get_groq_service),
 ) -> ChatService:
     return ChatService(
         conversation_repo=ConversationRepository(db),
         message_repo=MessageRepository(db),
         cache=cache,
-        gemini=gemini,
+        groq=groq,
         token_service=TokenService(TokenUsageRepository(db)),
     )
 
 
-class GeminiUnavailableError(AppError):
+class AIUnavailableError(AppError):
     def __init__(self):
         super().__init__(
             "The AI service is temporarily unavailable. Please try again shortly.",
             status_code=status.HTTP_502_BAD_GATEWAY,
-            error="gemini_unavailable",
+            error="ai_unavailable",
         )
 
 
@@ -62,8 +62,8 @@ async def chat(
             image_base64=body.image_base64,
             image_mime_type=body.image_mime_type,
         )
-    except GeminiServiceError:
-        raise GeminiUnavailableError()
+    except GroqServiceError:
+        raise AIUnavailableError()
 
     return ChatResponse(
         conversation_id=conversation.id,
