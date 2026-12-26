@@ -14,6 +14,7 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
     null
   );
   const [imageError, setImageError] = useState<string | null>(null);
+  const [messageError, setMessageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -50,8 +51,13 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
   const handleSubmit = (e?: FormEvent) => {
     e?.preventDefault();
     const trimmed = text.trim();
-    if (!trimmed && !imagePreview) return;
     if (isSending) return;
+    // A message is always required, even when an image is attached.
+    if (!trimmed) {
+      setMessageError("Mesaj alanı boş olamaz.");
+      return;
+    }
+    setMessageError(null);
 
     onSend(trimmed, imagePreview ? { base64: imagePreview.base64, mimeType: imagePreview.mimeType } : undefined);
     setText("");
@@ -69,6 +75,7 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
   return (
     <form onSubmit={handleSubmit} className="w-full">
       {imageError && <p className="mb-2 text-xs text-danger">{imageError}</p>}
+      {messageError && <p className="mb-2 text-xs text-danger">{messageError}</p>}
 
       {imagePreview && (
         <div className="mb-2 flex items-center gap-3 rounded-xl border border-accent/40 bg-bg-card p-2">
@@ -116,6 +123,7 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            if (messageError) setMessageError(null);
             e.target.style.height = "auto";
             e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
           }}
