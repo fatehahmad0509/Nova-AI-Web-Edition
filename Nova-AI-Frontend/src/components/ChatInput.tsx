@@ -54,7 +54,7 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
     if (isSending) return;
     // A message is always required, even when an image is attached.
     if (!trimmed) {
-      setMessageError("Mesaj alanı boş olamaz.");
+      setMessageError("Message cannot be empty.");
       return;
     }
     setMessageError(null);
