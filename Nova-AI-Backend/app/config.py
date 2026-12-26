@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     groq_api_key: str
     groq_model: str = "qwen/qwen3.8-27b"
     groq_temperature: float = 0.7
-    groq_max_output_tokens: int = 2048
+    groq_max_output_tokens: int = 700
     groq_system_prompt: str = "You are Nova, a helpful, friendly AI assistant."
     # Toggle for the web search (Tavily) tool (env: GROQ_WEB_SEARCH_ENABLED)
     groq_web_search_enabled: bool = True
