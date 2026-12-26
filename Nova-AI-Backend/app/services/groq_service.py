@@ -275,7 +275,9 @@ class GroqService:
             # If the model calls web_search, run it via Tavily and send the
             # results back so it can finish its answer. Loop in case it wants
             # to search more than once.
-            for _ in range(4):
+            tools_locked = False
+            max_rounds = 4
+            for round_no in range(max_rounds):
                 request: dict = {
                     "model": model,
                     "messages": messages,
@@ -285,6 +287,10 @@ class GroqService:
                 }
                 if tools:
                     request["tools"] = tools
+                    # Once the search quota is hit (or on the last round) forbid
+                    # more tool calls so the model must produce a final answer.
+                    if tools_locked or round_no == max_rounds - 1:
+                        request["tool_choice"] = "none"
                 response = await _client.chat.completions.create(**request)
 
                 usage = getattr(response, "usage", None)
@@ -316,7 +322,7 @@ class GroqService:
                         # turn — don't call Tavily again; let the model
                         # finish with what it already has.
                         result: dict = {"error": "Daily web search limit reached"}
-                        tools = None
+                        tools_locked = True
                     else:
                         try:
                             query = json.loads(tc.function.arguments or "{}").get("query", "")
