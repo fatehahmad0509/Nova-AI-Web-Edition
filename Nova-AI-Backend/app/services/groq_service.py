@@ -97,23 +97,27 @@ class GroqService:
         base = self._config.system_prompt
         today = datetime.now().strftime("%d %B %Y, %A")
         if search_tool_offered:
-            # Kept short on purpose: this (plus the web_search tool schema
-            # below) is fixed overhead sent on *every* turn this is offered.
             search_instruction = (
                 f"\n\nToday is {today}. Trust this over training data. You "
-                "have a `web_search` tool — use it for anything time-sensitive "
-                "or possibly outdated (news, prices, scores, current "
-                "office-holders, etc.) instead of guessing. Write a proper "
-                "search query, not the user's raw sentence."
+                "HAVE a working `web_search` tool. Use it whenever the answer "
+                "may be time-sensitive or you are not certain: news, prices, "
+                "scores, current office-holders, AND facts about specific "
+                "people, companies, dates or numbers (e.g. birth dates, ages, "
+                "records). If the user asks you to search the web, you MUST "
+                "call the tool, and never say you cannot search. Write a "
+                "short keyword search query, not the user's raw sentence."
             )
         else:
-            # No web_search tool this turn (out of daily quota, or this
-            # message plausibly doesn't need it) — don't tell the model to
-            # call something that isn't offered.
+            # Tool not offered because the user's daily search quota is used
+            # up (or search is disabled). Say so accurately instead of
+            # claiming the capability doesn't exist.
             search_instruction = (
-                f"\n\nToday is {today}. Trust this over training data. Web "
-                "search isn't available right now — answer from your own "
-                "knowledge and say so if something may have changed recently."
+                f"\n\nToday is {today}. Trust this over training data. "
+                "Nova normally has web search, but the user's daily web "
+                "search limit is used up right now. If asked to search, say "
+                "the daily limit is reached and will reset tomorrow (or "
+                "upgrading the plan raises it), then answer from your own "
+                "knowledge and note it may be outdated or wrong."
             )
         if not user_context:
             return base + search_instruction
@@ -150,42 +154,6 @@ class GroqService:
 
     def _kwargs_for(self, model: str) -> dict:
         return self._REASONING_KWARGS if "qwen3" in model else {}
-
-    _SEARCH_CLASSIFIER_PROMPT = (
-        "You decide whether answering a chat message well would require "
-        "current/real-time external information (news, prices, scores, "
-        "weather, who currently holds a position, recent events, etc.) "
-        "that an AI's static training data likely can't answer reliably. "
-        "Casual conversation, opinions, general knowledge, math, coding, "
-        "and personal topics do NOT need this. Reply with exactly one "
-        "word: YES or NO."
-    )
-
-    async def _should_offer_search(self, new_user_message: str) -> bool:
-        """Cheap pre-check deciding whether to offer the web_search tool.
-
-        Runs a small, tool-less classification call (no function schema)
-        instead of a keyword list, so it actually understands intent rather
-        than pattern-matching words. On any failure/ambiguity we default to
-        True (offer the tool) — better to pay the extra tokens than silently
-        withhold real search when it's actually needed.
-        """
-        try:
-            response = await _client.chat.completions.create(
-                model=self._config.model,
-                messages=[
-                    {"role": "system", "content": self._SEARCH_CLASSIFIER_PROMPT},
-                    {"role": "user", "content": new_user_message},
-                ],
-                temperature=0,
-                max_completion_tokens=200,
-                **self._kwargs_for(self._config.model),
-            )
-            answer = (response.choices[0].message.content or "").strip().upper()
-            return answer.startswith("Y")
-        except Exception as exc:
-            logger.warning("Search-need classification failed, defaulting to offering the tool: %s", exc)
-            return True
 
     # Kept short and cheap on purpose — this is one extra LLM call per new
     # conversation only, not per turn.
@@ -247,7 +215,11 @@ class GroqService:
         Returns the reply text along with the token usage Groq reported.
         """
         try:
-            search_tool_offered = web_search_allowed and await self._should_offer_search(new_user_message)
+            # Always offer the tool while the user has quota left and let the model
+            # decide. A separate yes/no classifier on the latest message alone
+            # wrongly said NO for factual questions ("birth date of X") and for
+            # follow-ups like "search the web", so the model never got the tool.
+            search_tool_offered = web_search_allowed
 
             model = self._config.model
             if image_bytes is not None:
@@ -284,6 +256,10 @@ class GroqService:
                     "temperature": self._config.temperature,
                     "max_completion_tokens": self._config.max_output_tokens,
                     **self._kwargs_for(model),
+                    # Low reasoning makes the model actually decide to call
+                    # web_search for facts it is unsure about; with none it
+                    # answers from memory and gets them wrong.
+                    **({"reasoning_effort": "low"} if "qwen3" in model else {}),
                 }
                 if tools:
                     request["tools"] = tools
