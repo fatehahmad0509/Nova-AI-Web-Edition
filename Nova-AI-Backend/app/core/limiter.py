@@ -10,41 +10,41 @@ from collections.abc import Callable
 from fastapi import Depends, Request
 
 from app.core.exceptions import RateLimitError
-from app.core.logging import get_logger
 from app.services.cache_service import CacheService, get_cache_service
 
-_diag = get_logger(__name__)
+# Cloudflare fronts the deployed service and sets this to the real client
+# address. It is the only trustworthy source here: Cloudflare answers 403 to
+# any request that tries to send the header itself, so a caller cannot forge
+# it (verified against the deployed service).
+_TRUSTED_CLIENT_IP_HEADER = "cf-connecting-ip"
 
 
 def _client_ip(request: Request) -> str:
-    """The client IP to rate-limit by, taken from the nearest trusted proxy.
+    """The client address to rate-limit by.
 
-    Only the LAST X-Forwarded-For entry is trustworthy: the hosting proxy
-    appends the real peer address to whatever the client sent. Reading the
-    first entry instead lets a caller spoof a new IP per request and bypass
-    the limit entirely.
+    X-Forwarded-For is deliberately NOT used. Its real shape on this
+    deployment is:
+
+        <caller-supplied>, <real client>, <Cloudflare edge>, <Render balancer>
+
+    so the leading entries are whatever the caller chose to send (reading
+    those let one caller mint a fresh bucket per request and bypass the limit
+    entirely), while the trailing entries are infrastructure addresses that
+    change between requests — 13 consecutive requests were spread over three
+    different balancer IPs, which split one caller across three buckets.
     """
-    forwarded = request.headers.get("x-forwarded-for")
-    # TEMPORARY DIAGNOSTIC - remove once the proxy's header shape is known.
-    _diag.warning(
-        "XFF_DIAG2 %r",
-        {
-            k: v
-            for k, v in request.headers.items()
-            if "ip" in k.lower() or "forward" in k.lower() or "client" in k.lower() or "cf-" in k.lower()
-        },
-    )
-    if forwarded:
-        last = forwarded.rsplit(",", 1)[-1].strip()
-        if last:
-            return last
+    trusted = request.headers.get(_TRUSTED_CLIENT_IP_HEADER)
+    if trusted and trusted.strip():
+        return trusted.strip()
+    # No trusted header: a local run, or a deployment without that proxy.
+    # Fall back to the socket peer, never to a caller-supplied header. If
+    # that collapses every caller into one bucket, the limit is too strict
+    # rather than bypassable.
     return request.client.host if request.client else "unknown"
 
 
 async def _enforce(cache: CacheService, key: str, limit: int, window_seconds: int, scope: str) -> None:
     current = await cache.increment_with_expiry(key, window_seconds)
-    # TEMPORARY DIAGNOSTIC - remove with the XFF_DIAG line above.
-    _diag.warning("RL_DIAG key=%r current=%r limit=%r", key, current, limit)
     if current > limit:
         raise RateLimitError(f"Rate limit exceeded for {scope}. Try again later.")
 

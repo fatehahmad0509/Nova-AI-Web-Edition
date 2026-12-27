@@ -22,42 +22,50 @@ from app.repositories.user_repository import UserRepository
 # module mixes sync and async tests.
 
 
-def _fake_request(forwarded: str | None, peer: str | None = "10.0.0.7"):
-    headers = {"x-forwarded-for": forwarded} if forwarded is not None else {}
+def _fake_request(headers: dict | None = None, peer: str | None = "10.0.0.7"):
     return SimpleNamespace(
-        headers=headers,
+        headers=headers or {},
         client=SimpleNamespace(host=peer) if peer else None,
     )
 
 
-# --- Finding 1: X-Forwarded-For spoofing -----------------------------------
+# --- Finding 1: rate-limit bucket key --------------------------------------
 
 
-def test_client_ip_ignores_the_caller_supplied_part_of_forwarded_for():
-    """Only the entry the hosting proxy appended may be trusted.
+def test_client_ip_uses_the_proxy_set_client_header():
+    """The trusted header decides the bucket, whatever the caller sent.
 
-    A caller can put anything in X-Forwarded-For. The proxy appends the real
-    peer address, so the last entry is the real one; reading the first entry
-    let a caller mint a fresh rate-limit bucket per request.
+    Cloudflare sets cf-connecting-ip to the real client and refuses any
+    request that tries to send it, so it cannot be forged.
     """
-    spoofed = _fake_request("1.2.3.4, 203.0.113.9")
-    assert _client_ip(spoofed) == "203.0.113.9"
+    request = _fake_request(
+        {"cf-connecting-ip": "85.106.158.216", "x-forwarded-for": "1.2.3.4, 9.9.9.9"}
+    )
+    assert _client_ip(request) == "85.106.158.216"
 
-    # Two requests from the same real client, spoofing different values, must
-    # land in the same bucket.
-    other = _fake_request("9.9.9.9, 203.0.113.9")
-    assert _client_ip(spoofed) == _client_ip(other)
+
+def test_client_ip_never_trusts_forwarded_for():
+    """Two requests differing only in X-Forwarded-For share one bucket.
+
+    Reading that header's first entry let a caller mint a fresh bucket per
+    request; reading its last entry keyed on the load balancer, which varies
+    between requests and split one caller across several buckets. Either way
+    the limit did not hold, so the header is ignored entirely.
+    """
+    a = _fake_request({"x-forwarded-for": "1.2.3.4, 203.0.113.9"})
+    b = _fake_request({"x-forwarded-for": "9.9.9.9, 198.51.100.4"})
+    assert _client_ip(a) == _client_ip(b) == "10.0.0.7"
 
 
 def test_client_ip_falls_back_to_the_peer_address():
-    assert _client_ip(_fake_request(None)) == "10.0.0.7"
+    assert _client_ip(_fake_request()) == "10.0.0.7"
     # A header that is present but empty must not become the bucket key.
-    assert _client_ip(_fake_request("   ")) == "10.0.0.7"
-    assert _client_ip(_fake_request(None, peer=None)) == "unknown"
+    assert _client_ip(_fake_request({"cf-connecting-ip": "   "})) == "10.0.0.7"
+    assert _client_ip(_fake_request(peer=None)) == "unknown"
 
 
-async def test_rate_limit_counts_spoofed_forwarded_for_as_one_client(client):
-    """End to end: a caller cannot outrun the auth limit by rotating the header.
+async def test_rate_limit_holds_when_a_caller_rotates_forwarded_for(client):
+    """End to end: rotating X-Forwarded-For does not outrun the auth limit.
 
     Login with an unknown email is used because it answers before password
     hashing, so this stays fast.
@@ -67,8 +75,7 @@ async def test_rate_limit_counts_spoofed_forwarded_for_as_one_client(client):
         response = await client.post(
             "/auth/login",
             json={"email": f"nobody-{uuid.uuid4().hex[:8]}@example.com", "password": "whatever"},
-            # Different spoofed first entry each time, same proxy-appended last.
-            headers={"X-Forwarded-For": f"5.5.5.{i}, 203.0.113.9"},
+            headers={"X-Forwarded-For": f"5.5.5.{i}, 203.0.113.{i}"},
         )
         statuses.append(response.status_code)
 
