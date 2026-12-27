@@ -1,4 +1,5 @@
 """Service wrapping the Groq API (Qwen3) for chat completions."""
+import asyncio
 import base64
 import json
 from dataclasses import dataclass
@@ -144,9 +145,14 @@ class GroqService:
             return None
         return [_WEB_SEARCH_TOOL]
 
-    def _run_web_search(self, query: str) -> list[dict]:
-        """Run a Tavily search and return normalized results."""
-        return self._tavily.search(query)
+    async def _run_web_search(self, query: str) -> list[dict]:
+        """Run a Tavily search and return normalized results.
+
+        The Tavily client is synchronous and a search takes seconds, so it
+        runs in a worker thread rather than blocking the event loop (and
+        every other in-flight request) while it waits on the network.
+        """
+        return await asyncio.to_thread(self._tavily.search, query)
 
     # Qwen3 is a reasoning model; "hidden" strips its <think> block so only
     # the final answer comes back (and it isn't stored/shown to users).
@@ -304,7 +310,7 @@ class GroqService:
                             query = json.loads(tc.function.arguments or "{}").get("query", "")
                         except (ValueError, AttributeError):
                             query = ""
-                        results = self._run_web_search(query)
+                        results = await self._run_web_search(query)
                         search_count += 1
                         if results:
                             sources = (sources or []) + [

@@ -13,44 +13,9 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
 
-def _harden_set_cookie(value: str) -> str:
-    """Add missing Secure / HttpOnly / SameSite flags to a Set-Cookie header value.
-    Does nothing if the flag already exists.
-
-    This prevents cookies from leaking out with missing flags even if the
-    application itself does not set cookies (it currently does not), but an
-    intermediate proxy/infrastructure layer or a dependency added later does.
-    """
-    parts = [p.strip() for p in value.split(";") if p.strip()]
-    if not parts:
-        return value
-
-    attr_names = {p.split("=", 1)[0].strip().lower() for p in parts[1:]}
-
-    if "secure" not in attr_names:
-        parts.append("Secure")
-    if "httponly" not in attr_names:
-        parts.append("HttpOnly")
-    if "samesite" not in attr_names:
-        parts.append("SameSite=Lax")
-
-    return "; ".join(parts)
-
-
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-
-        # If a Set-Cookie header exists (from the app or another layer),
-        # forcibly add Secure/HttpOnly/SameSite flags.
-        new_raw_headers = []
-        for name, value in response.raw_headers:
-            if name.lower() == b"set-cookie":
-                hardened = _harden_set_cookie(value.decode("latin-1"))
-                new_raw_headers.append((name, hardened.encode("latin-1")))
-            else:
-                new_raw_headers.append((name, value))
-        response.raw_headers = new_raw_headers
 
         # HSTS - force HTTPS (1 year, include subdomains, preload)
         response.headers["Strict-Transport-Security"] = (

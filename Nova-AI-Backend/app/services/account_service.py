@@ -25,7 +25,7 @@ class AccountService:
 
     async def delete_account(self, user: User, current_password: str) -> None:
         """Verify the current password and permanently delete the account."""
-        if not verify_password(current_password, user.password_hash):
+        if not await verify_password(current_password, user.password_hash):
             raise UnauthorizedError("Incorrect password")
 
         conversations = await self._conversations.list_for_user(user.id)

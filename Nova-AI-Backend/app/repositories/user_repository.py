@@ -2,8 +2,10 @@
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ConflictError
 from app.models.user import User
 
 
@@ -28,14 +30,14 @@ class UserRepository:
     async def create(self, email: str, password_hash: str) -> User:
         user = User(email=email.lower(), password_hash=password_hash)
         self._db.add(user)
-        await self._db.commit()
-        await self._db.refresh(user)
-        return user
-
-    async def update_password(self, user: User, new_password_hash: str) -> User:
-        user.password_hash = new_password_hash
-        self._db.add(user)
-        await self._db.commit()
+        try:
+            await self._db.commit()
+        except IntegrityError as exc:
+            # Two concurrent registrations for the same email: the caller's
+            # "already exists" pre-check passed for both, and the unique
+            # index rejected the loser. Report it as a conflict, not a 500.
+            await self._db.rollback()
+            raise ConflictError("An account with this email already exists") from exc
         await self._db.refresh(user)
         return user
 

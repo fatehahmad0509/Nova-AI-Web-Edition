@@ -61,15 +61,6 @@ class TokenService:
         current_searches = usage.search_count if usage is not None else 0
         return max(0, int(search_limit - current_searches))
 
-    async def can_search(self, user: User) -> bool:
-        """Whether the user has at least one web search remaining today.
-
-        Used to decide whether to offer the web_search tool to Groq at
-        all for this turn. Does NOT by itself cap how many searches run
-        within that turn — see `get_search_allowance` for that.
-        """
-        return await self.get_search_allowance(user) > 0
-
     async def record_usage(
         self,
         user_id: uuid.UUID,

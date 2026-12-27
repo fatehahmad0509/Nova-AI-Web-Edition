@@ -11,7 +11,13 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     # Optional image attached to this message (vision input). Both fields
     # must be provided together, e.g. image_mime_type="image/png".
-    image_base64: str | None = Field(default=None, description="Base64-encoded image data.")
+    # Capped here too so an oversized payload is refused before base64
+    # decoding allocates memory for it. 3.6M chars comfortably covers the
+    # largest image MAX_IMAGE_SIZE_MB allows (2.5MB -> ~3.5M chars) plus a
+    # data-URL prefix; the decoded-size check is the authoritative one.
+    image_base64: str | None = Field(
+        default=None, max_length=3_600_000, description="Base64-encoded image data."
+    )
     image_mime_type: str | None = Field(default=None, description="MIME type of image_base64.")
 
     @model_validator(mode="after")

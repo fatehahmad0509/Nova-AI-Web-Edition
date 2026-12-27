@@ -124,7 +124,7 @@ export default function SettingsPage() {
               Today's Usage <Sparkles className="h-4 w-4 text-accent-light" />
             </h2>
             <p className="mb-4 text-sm text-text-secondary">
-              Your daily limit resets every night.
+              Your daily limit resets at midnight UTC.
             </p>
 
             {isLoadingUsage && !usage ? (

@@ -3,7 +3,7 @@ import uuid
 from datetime import date as date_type
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,9 +18,12 @@ class TokenUsageRepository:
 
     async def get_for_date(self, user_id: uuid.UUID, on_date: date_type) -> DailyTokenUsage | None:
         result = await self._db.execute(
-            select(DailyTokenUsage).where(
-                DailyTokenUsage.user_id == user_id, DailyTokenUsage.date == on_date
-            )
+            select(DailyTokenUsage)
+            .where(DailyTokenUsage.user_id == user_id, DailyTokenUsage.date == on_date)
+            # Sessions are created with expire_on_commit=False, so without
+            # this a row already loaded in this session would come back with
+            # its pre-increment values.
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 
@@ -36,50 +39,67 @@ class TokenUsageRepository:
     ) -> DailyTokenUsage:
         """Add usage to today's row for a user, creating it if needed.
 
-        Handles the race where two concurrent requests both try to create
-        today's row for the same user by falling back to an update.
+        The database does the addition (`SET col = col + :n`) instead of
+        read-modify-write in Python: two concurrent requests for the same
+        user would otherwise each read the same starting value and the
+        second commit would discard the first one's tokens, letting a user
+        run past their daily budget.
         """
         today = date_type.today()
         total = prompt_tokens + completion_tokens
 
-        usage = await self.get_for_date(user_id, today)
-        if usage is not None:
-            usage.prompt_tokens += prompt_tokens
-            usage.completion_tokens += completion_tokens
-            usage.total_tokens += total
-            usage.request_count += 1
-            usage.search_count += search_count
-            self._db.add(usage)
-            await self._db.commit()
-            await self._db.refresh(usage)
-            return usage
-
-        usage = DailyTokenUsage(
-            user_id=user_id,
-            date=today,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total,
-            request_count=1,
-            search_count=search_count,
+        matched = await self._add_to_row(
+            user_id, today, prompt_tokens, completion_tokens, total, search_count
         )
-        self._db.add(usage)
-        try:
-            await self._db.commit()
-        except IntegrityError:
-            # Another concurrent request created today's row first.
-            await self._db.rollback()
-            usage = await self.get_for_date(user_id, today)
-            usage.prompt_tokens += prompt_tokens
-            usage.completion_tokens += completion_tokens
-            usage.total_tokens += total
-            usage.request_count += 1
-            usage.search_count += search_count
+        if matched == 0:
+            usage = DailyTokenUsage(
+                user_id=user_id,
+                date=today,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total,
+                request_count=1,
+                search_count=search_count,
+            )
             self._db.add(usage)
-            await self._db.commit()
+            try:
+                await self._db.commit()
+            except IntegrityError:
+                # Another concurrent request inserted today's row between our
+                # UPDATE and this INSERT — add onto that row instead.
+                await self._db.rollback()
+                await self._add_to_row(
+                    user_id, today, prompt_tokens, completion_tokens, total, search_count
+                )
 
-        await self._db.refresh(usage)
-        return usage
+        # The row is guaranteed to exist now: either the UPDATE matched it,
+        # the INSERT created it, or the retry added onto the winner's row.
+        return await self.get_for_date(user_id, today)
+
+    async def _add_to_row(
+        self,
+        user_id: uuid.UUID,
+        on_date: date_type,
+        prompt_tokens: int,
+        completion_tokens: int,
+        total: int,
+        search_count: int,
+    ) -> int:
+        """Atomically add usage onto an existing row. Returns rows matched (0 or 1)."""
+        result = await self._db.execute(
+            update(DailyTokenUsage)
+            .where(DailyTokenUsage.user_id == user_id, DailyTokenUsage.date == on_date)
+            .values(
+                prompt_tokens=DailyTokenUsage.prompt_tokens + prompt_tokens,
+                completion_tokens=DailyTokenUsage.completion_tokens + completion_tokens,
+                total_tokens=DailyTokenUsage.total_tokens + total,
+                request_count=DailyTokenUsage.request_count + 1,
+                search_count=DailyTokenUsage.search_count + search_count,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await self._db.commit()
+        return result.rowcount or 0
 
     async def delete_created_before(self, cutoff: datetime) -> int:
         """Delete every row created before `cutoff`.

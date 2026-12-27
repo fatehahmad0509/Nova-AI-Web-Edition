@@ -49,11 +49,6 @@ class RateLimitError(AppError):
         super().__init__(message, status.HTTP_429_TOO_MANY_REQUESTS, "rate_limited")
 
 
-class InvalidCodeError(AppError):
-    def __init__(self, message: str = "Invalid or expired verification code"):
-        super().__init__(message, status.HTTP_400_BAD_REQUEST, "invalid_code")
-
-
 class TokenLimitExceededError(AppError):
     def __init__(self, message: str = "Daily token limit reached."):
         super().__init__(message, status.HTTP_429_TOO_MANY_REQUESTS, "TOKEN_LIMIT_EXCEEDED")

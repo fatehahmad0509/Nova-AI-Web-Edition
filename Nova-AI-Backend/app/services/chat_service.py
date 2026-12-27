@@ -22,7 +22,7 @@ from app.models.message import Message
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
-from app.schemas.conversation import ConversationRead, MessageRead
+from app.schemas.conversation import ConversationRead
 from app.services.cache_service import CacheService, conversation_messages_key, user_conversations_key
 from app.services.groq_service import GroqService, GroqServiceError
 from app.services.token_service import TokenService

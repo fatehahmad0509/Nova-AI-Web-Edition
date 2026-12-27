@@ -14,9 +14,18 @@ from app.services.cache_service import CacheService, get_cache_service
 
 
 def _client_ip(request: Request) -> str:
+    """The client IP to rate-limit by, taken from the nearest trusted proxy.
+
+    Only the LAST X-Forwarded-For entry is trustworthy: the hosting proxy
+    appends the real peer address to whatever the client sent. Reading the
+    first entry instead lets a caller spoof a new IP per request and bypass
+    the limit entirely.
+    """
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        last = forwarded.rsplit(",", 1)[-1].strip()
+        if last:
+            return last
     return request.client.host if request.client else "unknown"
 
 

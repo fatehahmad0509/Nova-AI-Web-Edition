@@ -31,13 +31,13 @@ class AuthService:
         if existing is not None:
             raise ConflictError("An account with this email already exists")
 
-        password_hash = hash_password(password)
+        password_hash = await hash_password(password)
         return await self._user_repo.create(email=email, password_hash=password_hash)
 
     async def login(self, email: str, password: str) -> tuple[str, str]:
         """Validate credentials and issue an access + refresh token pair."""
         user = await self._user_repo.get_by_email(email)
-        if user is None or not verify_password(password, user.password_hash):
+        if user is None or not await verify_password(password, user.password_hash):
             logger.warning("Authentication failure for a login attempt")
             raise UnauthorizedError("Invalid email or password")
 
