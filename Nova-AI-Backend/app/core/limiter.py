@@ -41,6 +41,8 @@ def _client_ip(request: Request) -> str:
 
 async def _enforce(cache: CacheService, key: str, limit: int, window_seconds: int, scope: str) -> None:
     current = await cache.increment_with_expiry(key, window_seconds)
+    # TEMPORARY DIAGNOSTIC - remove with the XFF_DIAG line above.
+    _diag.warning("RL_DIAG key=%r current=%r limit=%r", key, current, limit)
     if current > limit:
         raise RateLimitError(f"Rate limit exceeded for {scope}. Try again later.")
 
