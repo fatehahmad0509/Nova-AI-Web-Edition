@@ -51,7 +51,8 @@ def decode_base64_image(image_base64: str, mime_type: str) -> bytes:
     max_bytes = int(settings.max_image_size_mb * 1024 * 1024)
     if len(image_bytes) > max_bytes:
         raise InvalidImageError(
-            f"The image exceeds the maximum allowed size of {settings.max_image_size_mb}MB."
+            # :g so a whole-number limit reads "4MB", not "4.0MB".
+            f"The image exceeds the maximum allowed size of {settings.max_image_size_mb:g}MB."
         )
 
     return image_bytes

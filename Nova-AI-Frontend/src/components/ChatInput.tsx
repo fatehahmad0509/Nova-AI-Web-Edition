@@ -6,9 +6,9 @@ interface ChatInputProps {
   isSending: boolean;
 }
 
-// Must match MAX_IMAGE_SIZE_MB on the backend, which is bounded by Groq's
-// 4MB cap on a request carrying a base64 image.
-const MAX_IMAGE_MB = 2.5;
+// Must match MAX_IMAGE_SIZE_MB on the backend. Rejecting here saves uploading
+// a file the backend would refuse anyway.
+const MAX_IMAGE_MB = 4;
 
 export default function ChatInput({ onSend, isSending }: ChatInputProps) {
   const [text, setText] = useState("");

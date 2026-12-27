@@ -39,11 +39,11 @@ class Settings(BaseSettings):
     backend_url: str = "http://localhost:8000"
 
     # Vision (image understanding)
-    # Checked against the DECODED image. Groq rejects a request carrying a
-    # base64 image over 4MB, and base64 inflates by a third, so the decoded
-    # ceiling is 3MB; 2.5MB (~3.33MB encoded) leaves room for the prompt and
-    # history that ride along in the same request.
-    max_image_size_mb: float = 2.5
+    # Checked against the DECODED image. Groq's official docs only state a
+    # 20MB limit for image URLs; the 4MB figure quoted for base64 bodies comes
+    # from secondary sources. 4MB decoded is ~5.33MB encoded, so if that 4MB
+    # base64 cap is real, Groq will reject the largest images allowed here.
+    max_image_size_mb: float = 4.0
 
     # App
     environment: str = "development"
