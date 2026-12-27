@@ -27,10 +27,12 @@ def _client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for")
     # TEMPORARY DIAGNOSTIC - remove once the proxy's header shape is known.
     _diag.warning(
-        "XFF_DIAG xff=%r real_ip=%r peer=%r",
-        forwarded,
-        request.headers.get("x-real-ip"),
-        request.client.host if request.client else None,
+        "XFF_DIAG2 %r",
+        {
+            k: v
+            for k, v in request.headers.items()
+            if "ip" in k.lower() or "forward" in k.lower() or "client" in k.lower() or "cf-" in k.lower()
+        },
     )
     if forwarded:
         last = forwarded.rsplit(",", 1)[-1].strip()
