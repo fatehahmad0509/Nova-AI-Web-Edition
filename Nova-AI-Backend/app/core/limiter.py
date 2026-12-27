@@ -10,7 +10,10 @@ from collections.abc import Callable
 from fastapi import Depends, Request
 
 from app.core.exceptions import RateLimitError
+from app.core.logging import get_logger
 from app.services.cache_service import CacheService, get_cache_service
+
+_diag = get_logger(__name__)
 
 
 def _client_ip(request: Request) -> str:
@@ -22,6 +25,13 @@ def _client_ip(request: Request) -> str:
     the limit entirely.
     """
     forwarded = request.headers.get("x-forwarded-for")
+    # TEMPORARY DIAGNOSTIC - remove once the proxy's header shape is known.
+    _diag.warning(
+        "XFF_DIAG xff=%r real_ip=%r peer=%r",
+        forwarded,
+        request.headers.get("x-real-ip"),
+        request.client.host if request.client else None,
+    )
     if forwarded:
         last = forwarded.rsplit(",", 1)[-1].strip()
         if last:
