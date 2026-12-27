@@ -104,3 +104,32 @@ async def test_blocked_user_cannot_refresh_token(client, unique_email):
     response = await client.post("/auth/refresh", json={"refresh_token": refresh_token})
     assert response.status_code == 403
     assert response.json()["error"] == "ACCOUNT_BLOCKED"
+
+
+async def test_blocked_user_cannot_log_in(client, unique_email):
+    """Blocking must stop a new session being issued, not just reject the token.
+
+    Every protected endpoint already rejects a blocked user, so this closes
+    the last operation that still answered them normally.
+    """
+    from tests.test_auth import _login, _register
+
+    await _register(client, unique_email)
+    await set_user_field(client, unique_email, is_blocked=True)
+
+    response = await _login(client, unique_email)
+    assert response.status_code == 403
+    assert response.json()["error"] == "ACCOUNT_BLOCKED"
+
+
+async def test_blocked_user_login_still_hides_wrong_passwords(client, unique_email):
+    """A wrong password on a blocked account must look like any other failure."""
+    from tests.test_auth import _register
+
+    await _register(client, unique_email)
+    await set_user_field(client, unique_email, is_blocked=True)
+
+    response = await client.post(
+        "/auth/login", json={"email": unique_email, "password": "WrongPassword"}
+    )
+    assert response.status_code == 401

@@ -41,6 +41,11 @@ class AuthService:
             logger.warning("Authentication failure for a login attempt")
             raise UnauthorizedError("Invalid email or password")
 
+        # Checked after the password so this endpoint never reveals that an
+        # address belongs to a blocked account to someone guessing emails.
+        if user.is_blocked:
+            raise AccountBlockedError()
+
         access_token = create_access_token(str(user.id))
         refresh_token = create_refresh_token(str(user.id))
         return access_token, refresh_token
