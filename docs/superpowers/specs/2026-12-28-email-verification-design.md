@@ -192,11 +192,11 @@ saniyede üretilmiş geçerli bir token'ı reddetmeye ya da tersine kabul etmeye
   tetikleyebiliyor; 6 hanede sınırların çarpımı (kod başına 5 deneme × saatte 5 kod = günde
   ~600 tahmin) bir yıla yayılan ısrarlı saldırıda ~%20'ye çıkıyordu. 8 hane bunu
   istatistiksel olarak anlamsız kılıyor ve yeni bir sayaç, kilit ya da kullanıcının
-  takılabileceği yeni bir durum eklemiyor. `verify` ve `change` için bu uzunluk gerekli
+  takılabileceği yeni bir durum eklemiyor. `verify` ve `password` için bu uzunluk gerekli
   değil (ilki yalnızca adresi doğrulanmış yapar, ikincisi mevcut şifreyi de ister), ama
   hepsini aynı uzunlukta tutmak amaca göre farklı uzunluk taşımaktan daha az koda mal oluyor.
 - Redis anahtarı amaca göre ayrılır: `auth:code:{purpose}:{user_id}` — `purpose` ∈
-  `verify | reset | change | login | email_change | delete`. Bir akışın kodu diğerinde
+  `verify | reset | password | login | email_change | delete`. Bir akışın kodu diğerinde
   kullanılamaz.
 - Saklanan değer, sunucu sırrıyla (`jwt_secret`) anahtarlanmış bir **HMAC-SHA256**'dır, düz
   sha256 değil: sekiz haneli kodun yalnızca 100.000.000 olasılığı var, düz özet sıradan bir
