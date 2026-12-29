@@ -108,10 +108,21 @@ Bu yüzden `users` tablosuna `password_changed_at` eklenir ve `iat` değeri bund
 olan token'lar hem `AuthService.refresh` hem `get_current_user` içinde reddedilir
 (`UnauthorizedError`). `iat` saniye hassasiyetinde olduğu için karşılaştırma `<` ile yapılır
 ve değişiklik sonrası yeni token'lar, `password_changed_at` yazıldıktan **sonra** üretilir.
+`password_changed_at`, veritabanı saatinden değil uygulama saatinden ve tam saniyeye
+yuvarlanarak yazılır — `iat` de tam saniye olduğu için iki saat kaynağını karıştırmak, aynı
+saniyede üretilmiş geçerli bir token'ı reddetmeye ya da tersine kabul etmeye yol açardı.
+(Benim kararım.)
 
 ### Kod kuralları
 
-- 6 hane, `secrets.randbelow(10**6)` ile, başı sıfırlı olacak şekilde biçimlendirilir.
+- Uzunluk amaca göre: `verify` ve `change` **6 hane**, `reset` **8 hane**. Sıfırlama kodunu
+  tutturmak doğrudan hesap devri demek ve `forgot-password` kimlik doğrulaması istemediği
+  için saldırgan kodları kendi tetikleyebiliyor; 6 hanede sınırların çarpımı (kod başına 5
+  deneme × saatte 5 kod = günde ~600 tahmin) bir yıla yayılan ısrarlı saldırıda ~%20'ye
+  çıkıyordu. 8 hane bunu istatistiksel olarak anlamsız kılıyor ve yeni bir sayaç, kilit ya
+  da kullanıcının takılabileceği yeni bir durum eklemiyor. `verify`/`change` için aynı
+  matematik önemsiz: ilki yalnızca adresi doğrulanmış yapar, ikincisi mevcut şifreyi de ister.
+- Kod `secrets.randbelow(10**n)` ile üretilir ve başı sıfırlı olacak şekilde biçimlendirilir.
 - Redis anahtarı amaca göre ayrılır: `auth:code:{purpose}:{user_id}` — `purpose` ∈
   `verify | reset | change`. Bir akışın kodu diğerinde kullanılamaz.
 - Saklanan değer, sunucu sırrıyla (`jwt_secret`) anahtarlanmış bir **HMAC-SHA256**'dır, düz
@@ -121,10 +132,15 @@ ve değişiklik sonrası yeni token'lar, `password_changed_at` yazıldıktan **s
 - Yanlış deneme limiti: kod başına 5. Sayaç, mevcut atomik `increment_with_expiry` ile
   tutulur (`auth:code:{purpose}:{user_id}:attempts`). Limit aşılınca kod silinir.
 - Başarılı doğrulamada kod silinir (tek kullanımlık).
+- Yeni kod verilince yanlış deneme sayacı da sıfırlanır; aksi halde tükenmiş bir sayaç,
+  taze kodu daha ilk denemede reddederdi. (Benim kararım.)
 - Kod Redis'e **yazılamazsa mail gönderilmez**: `CacheService.set_json` hatayı yuttuğu için
   bu akış, yazdıktan sonra okuyup doğrulayan ya da hatayı yutmayan bir yol kullanır. Aksi
   halde kullanıcı, hiç çalışmayacak bir kod alır.
 - Kodlar hiçbir koşulda loglanmaz.
+- Adres başına sınır, hesabın var olup olmadığı **kontrol edilmeden önce** sayılır; aksi
+  halde 429'un yalnızca kayıtlı adreslerde çıkması, "hep aynı cevap" kuralını delerdi.
+  (Benim kararım.)
 - Kod isteme uç noktaları (`register`, `resend-verification`, `forgot-password`,
   `request-code`) hem IP hem de hedef adres başına sınırlanır: adres başına 60 saniyede 1,
   saatte 5. IP sınırı mevcut `rate_limit` bağımlılığıyla; adres sınırı, `rate_limit` yalnızca
@@ -160,6 +176,17 @@ sahibi, "şifremi unuttum" akışıyla hesabı devralabilir (madde 6). Not: `reg
 zaten hangi adreslerin kayıtlı olduğunu söylüyor; yeni uç noktaların hep aynı cevabı vermesi
 bu sızıntıyı genişletmemek içindir, var olanı kapatmak bu işin kapsamında değil.
 
+### Mail gönderimi
+
+Mail, isteğin akışı **dışında** gönderilir (FastAPI `BackgroundTasks`) ve Brevo'dan dönen
+hata yutulur, yalnızca loglanır. Bunun sebebi "hep aynı cevabı dön" anti-hedefi: gönderim
+hatasını cevaba yansıtmak, hangi adreslerin kayıtlı olduğunu ve Brevo'nun o adrese ne
+dediğini sızdırır. `register` de gönderim başarısız olsa bile 201 döner — hesap açılmıştır,
+tekrar denemek 409 verirdi; kullanıcının yolu "tekrar kod gönder"dir. (Benim kararım.)
+
+Ön koşul (kodla ilgisi yok, ama bu iş onsuz çalışmaz): gönderen adresin Brevo'da doğrulanmış
+olması gerekiyor. Doğrulanmamış bir adresten gönderim Brevo tarafından reddedilir.
+
 ### Yapılandırma
 
 Yeni ayarlar (`app/config.py`), hepsi varsayılanlı — aksi halde `Settings()` mevcut
@@ -172,6 +199,9 @@ ortamlarda ve testlerde patlar:
 `environment == "development"` iken, anahtar boşsa kod konsola basılır ve mail gönderilmez.
 Üretimde anahtar boşsa uygulama **açılışta yüksek sesle** başarısız olur (`main.py`
 `lifespan`) — sessizce mail göndermeyen bir üretim ortamı, bu işin tamamını işlevsiz kılar.
+Bu kontrol kapalı tarafa düşer: `environment` değeri tam olarak `development` değilse
+(yazım hatası, boş değer, `prod`, `staging` — hepsi) anahtar zorunludur. (Benim kararım.)
+Geliştirmede kodun konsola basılması, "kodlar loglanmaz" kuralının bilinçli istisnasıdır.
 
 ### Frontend
 
@@ -179,6 +209,11 @@ ortamlarda ve testlerde patlar:
   değerine bakar; `normalizeError` için de aynısı. (Yan fayda: `chat_service.py`'deki iki
   `ForbiddenError` — başkasının sohbetine erişim — bugün yanlışlıkla askıya alma ekranını
   açıyor, bu düzeltme onu da kapatır.)
+- `types/api.ts`: `ApiErrorShape`'e `error` alanı eklenir — ekranlar `EMAIL_NOT_VERIFIED` ile
+  `INVALID_CODE`'u ayırt edebilsin diye. (Benim kararım.)
+- 403 kontrolü yalnızca interceptor'da değil, `refreshAccessToken` içinde ve `init()`
+  içindeki açılış kontrolünde de aynı şekilde `error` değerine bakacak şekilde düzeltilir —
+  üçü de bugün durum koduna bakıyor. (Benim kararım.)
 - `AUTH_ENDPOINTS` listesine yeni kimlik doğrulamasız uç noktalar eklenir.
 - `RegisterPage`: başarıda `/login` yerine doğrulama ekranına gider, e-postayı taşıyarak.
 - `LoginPage`: `EMAIL_NOT_VERIFIED` hatasında doğrulama ekranına yönlendirir.
@@ -195,9 +230,19 @@ ortamlarda ve testlerde patlar:
   doğrulanmış işaretlenir (ya da kayıt yardımcısı bunu kendiliğinden yapar).
 - Mail gönderici, FastAPI bağımlılığı olarak enjekte edilir; testler sahte bir göndericiyle
   kodu yakalar. Testler gerçek HTTP isteği atmaz.
+- Testlerdeki sahte Redis'in TTL'i desteklemesi gerekiyor (süresi dolmuş kod testi için).
 - Yeni testler: doğrulanmamış giriş reddi, kod doğrulama, süresi dolmuş/yanlış kod, deneme
   limiti, amaçlar arası kod kullanılamaması, şifre sıfırlama sonrası eski token'ın reddi,
   oturum içi değiştirmede yanlış mevcut şifre, var olmayan adrese kod isteme → 204.
+
+### Yayın sırası
+
+Frontend, backend'den **önce** yayınlanır. Tersi sırada, yeni 403 `EMAIL_NOT_VERIFIED`
+cevabını henüz tanımayan eski frontend onu "hesabınız askıya alındı" ekranı olarak gösterir
+ve yayın penceresi boyunca yeni kayıt olan herkes o ekranı görür. (Benim kararım.)
+
+Migration'daki iki kolon da `server_default` ile gelir (`is_verified` → `true`,
+`password_changed_at` → yok/`NULL`), böylece eski ve yeni kod aynı anda ayakta olabilir.
 
 ## Oluşturucuya bırakılanlar
 
