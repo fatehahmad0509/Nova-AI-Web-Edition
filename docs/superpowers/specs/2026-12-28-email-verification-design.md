@@ -16,11 +16,13 @@ hedefliyor.
 - Şifresini unutan kullanıcı, posta kutusu üzerinden hesabını geri alabilsin.
 - Oturumu açık kullanıcı şifresini değiştirebilsin.
 - Şifre değişince, o anki oturum dışındaki tüm oturumlar düşsün.
+- Kullanıcı e-posta adresini değiştirebilsin, yeni adresin sahibi olduğunu kanıtlayarak.
+- Kullanıcı isterse girişi maile giden bir kodla ikinci bir adıma bağlayabilsin (2FA).
 
 ## Hedef olmayanlar
 
-- E-posta adresini değiştirme.
-- İki faktörlü kimlik doğrulama (2FA/TOTP), "beni hatırla", cihaz listesi.
+- TOTP (telefondaki kod uygulaması), yedek kodlar, QR. 2FA bu işte yalnızca mail kodudur.
+- "Beni hatırla", cihaz listesi, oturum yönetimi ekranı.
 - Sosyal giriş (Google vb.).
 - Hoş geldin maili, bilgilendirme maili, mail şablonu yönetimi.
 - Mevcut `is_blocked` / askıya alma akışına dokunmak.
@@ -64,7 +66,9 @@ hedefliyor.
 
 Kullanıcı kararları: doğrulanmamış hesap **giriş yapamaz** (uyarı gösterilip kullandırılmaz);
 doğrulama **8 haneli kod** ile; **hem** şifremi unuttum **hem de** oturum içi şifre
-değiştirme kod ister.
+değiştirme kod ister. E-posta değiştirmede **yalnızca yeni adrese** kod gider, eski adres
+değişiklikten sonra bilgilendirme maili alır. 2FA, `users.is_twofa_active` kolonuyla
+kullanıcı başına açılıp kapanır.
 
 ## Kararlaştırılmış davranış
 
@@ -93,12 +97,74 @@ değiştirme kod ister.
 
 ### Oturum içi şifre değiştirme
 
-7. `POST /users/me/password/request-code` (kimlik doğrulamalı, gövdesiz) — oturumdaki
-   kullanıcının adresine "change" amaçlı kod yollar, 204.
+7. Kod isteme, aşağıdaki 15. maddedeki ortak `POST /users/me/code` uç noktasıyla yapılır
+   (`purpose: "password"`).
 8. `PUT /users/me/password` `{current_password, code, new_password}` — mevcut şifreyi **ve**
    kodu doğrular, şifreyi değiştirir, diğer oturumları düşürür ve **bu oturum için yeni bir
    token çifti döner** (`TokenResponse`), böylece kullanıcı değişiklikten sonra dışarı
    atılmaz.
+
+### E-posta adresini değiştirme
+
+9. `POST /users/me/email/request-code` `{new_email, current_password}` (kimlik doğrulamalı) —
+   mevcut şifreyi doğrular, yeni adres başka bir hesapta kayıtlıysa 409 verir, `email_change`
+   amaçlı kodu **yeni adrese** yollar, 204 döner. Bekleyen değişiklik Redis'te kodla aynı
+   anahtarda durur (yeni adres + kod birlikte), yani veritabanına "bekleyen e-posta" kolonu
+   eklemeye gerek yok. (Benim kararım.)
+10. `PUT /users/me/email` `{code}` (kimlik doğrulamalı) — kodu doğrular, adresi değiştirir,
+    `is_verified` true kalır (yeni adres kodla kanıtlandı), **eski adrese** "e-postanız
+    değiştirildi" bilgilendirme maili gönderir ve güncellenmiş `UserRead` döner.
+
+Mevcut şifrenin de istenmesi benim kararım: e-posta, şifre sıfırlama dahil her şeyin bağlı
+olduğu kök: yalnızca açık bir oturumla taşınabilir olmamalı.
+
+Bilinen açık, kullanıcı kararıyla kabul edildi: oturumu ele geçiren biri (açık bırakılmış
+bilgisayar, çalınan token) mevcut şifreyi de biliyorsa adresi kendi adresine taşıyabilir;
+eski adres bunu ancak olup bittikten sonra öğrenir ve geri alma yolu yoktur, çünkü artık
+hesabın adresi saldırganınkidir. Eski adresten de kod istemek (çift onay) bunu kapatırdı;
+kullanıcı tek maille yetinmeyi seçti. Yarın fikir değişirse, eklenecek şey eski adrese ikinci
+bir `email_change_old` amaçlı kod ve ekranda ikinci bir alandır.
+
+Eşzamanlılık: aynı yeni adresi iki hesap aynı anda onaylarsa, `email` üzerindeki benzersizlik
+indeksi kaybedeni reddeder; bu, `UserRepository.create`'teki mevcut desenle aynı şekilde
+`IntegrityError` yakalanıp 409'a çevrilir. (Benim kararım.)
+
+### İki faktörlü doğrulama (mail kodu)
+
+`users` tablosuna `is_twofa_active` kolonu eklenir (varsayılan ve `server_default`: false).
+Kapalıyken giriş bugünkü gibi çalışır. Açıkken kod **yalnızca iki işlemde** istenir:
+
+- **Giriş.** Asıl kazanç burada; şifre doğru olsa bile token verilmez.
+- **Hesap silme.** Geri dönüşü olmayan tek işlem ve bugünkü tek koruması mevcut şifre.
+  (Benim kararım — kullanıcı bunu saymamıştı.)
+
+Diğer işlemler zaten kod istiyor: şifre değiştirme, şifre sıfırlama ve e-posta değiştirme
+2FA'dan bağımsız olarak kod ister, yani 2FA onlarda hiçbir şeyi değiştirmez.
+
+11. `POST /auth/login` cevabı `LoginResponse`'a döner: `access_token`, `refresh_token`
+    (ikisi de opsiyonel) ve `twofa_required: bool = False`. 2FA kapalıysa cevap bugünküyle
+    aynı şekli taşır. Açıksa token üretilmez, `login` amaçlı kod maillenir ve
+    `{"twofa_required": true}` döner — **200 ile**, çünkü bu bir hata değil, akışın bir
+    adımı. (Benim kararım: tek model, frontend tek bayrağa bakar; eski frontend'e yeni
+    backend takılmaz çünkü bayrak tanımsız olunca `false` gibi davranır.)
+12. `POST /auth/verify-2fa` `{email, code}` — kodu doğrular ve `TokenResponse` döner.
+    Şifre burada tekrar istenmez: `login` amaçlı kod **yalnızca şifre doğru girildiyse**
+    üretilmiş olabilir, yani kodun varlığı şifrenin bilindiğinin kanıtıdır. Kod tek
+    kullanımlık, 10 dakikalık ve 5 denemeliktir.
+13. `PUT /users/me/2fa` `{enabled, current_password}` — 2FA'yı açar veya kapatır. Her iki
+    yön de mevcut şifreyi ister. (Benim kararım.) Bu yeterli bir engel, çünkü oturumu ele
+    geçiren biri mevcut şifreyi bilmiyorsa 2FA'yı kapatamaz; şifreyi değiştirmeyi deneyeceği
+    yol da zaten hem mevcut şifreyi hem posta kutusunu istiyor.
+14. `DELETE /users/me` bugünkü gibi mevcut şifreyi ister; `is_twofa_active` açıksa gövdeye
+    `code` de eklenir ve `delete` amaçlı kod doğrulanır.
+15. `POST /users/me/code` `{purpose}` (kimlik doğrulamalı), `purpose` ∈ `password | delete` —
+    oturumdaki kullanıcının adresine o amaç için kod yollar, 204. Bu, 7. maddedeki
+    `request-code` uç noktasının yerine geçer: iki ayrı uç nokta yerine tek uç nokta, çünkü
+    ikisi de aynı işi yapıyor. (Benim kararım.) E-posta değiştirme kendi uç noktasında kalır,
+    çünkü gövdesinde yeni adres ve mevcut şifre var.
+
+Şifre sıfırlama 2FA'yı atlatmaz: sıfırlama token döndürmüyor (204), kullanıcı sonrasında
+normal girişten geçiyor ve 2FA açıksa orada kod isteniyor.
 
 ### Oturumları düşürme
 
@@ -126,7 +192,8 @@ saniyede üretilmiş geçerli bir token'ı reddetmeye ya da tersine kabul etmeye
   değil (ilki yalnızca adresi doğrulanmış yapar, ikincisi mevcut şifreyi de ister), ama
   hepsini aynı uzunlukta tutmak amaca göre farklı uzunluk taşımaktan daha az koda mal oluyor.
 - Redis anahtarı amaca göre ayrılır: `auth:code:{purpose}:{user_id}` — `purpose` ∈
-  `verify | reset | change`. Bir akışın kodu diğerinde kullanılamaz.
+  `verify | reset | change | login | email_change | delete`. Bir akışın kodu diğerinde
+  kullanılamaz.
 - Saklanan değer, sunucu sırrıyla (`jwt_secret`) anahtarlanmış bir **HMAC-SHA256**'dır, düz
   sha256 değil: sekiz haneli kodun yalnızca 100.000.000 olasılığı var, düz özet sıradan bir
   makinede saniyeler içinde geri çevrilir. Karşılaştırma `hmac.compare_digest` ile yapılır.
@@ -158,18 +225,22 @@ yenileme ve "oturumunuz doldu" akışını tetikler. Hepsi 400 döner:
 | Doğrulanmamış hesap giriş denemesi | 403 | `EMAIL_NOT_VERIFIED` |
 | Kod yanlış / süresi dolmuş / yok | 400 | `INVALID_CODE` |
 | Çok fazla yanlış deneme | 400 | `INVALID_CODE` (kod silinir, ayrı kod verilmez) |
-| Oturum içi değiştirmede mevcut şifre yanlış | 400 | `INVALID_PASSWORD` |
+| Oturum içi değiştirmede/silmede mevcut şifre yanlış | 400 | `INVALID_PASSWORD` |
+| Yeni e-posta başka bir hesapta kayıtlı | 409 | `conflict` (mevcut `ConflictError`) |
 | Adres başına kod isteme sınırı | 429 | `rate_limited` (mevcut `RateLimitError`) |
+
+2FA gerektiğinde hata dönülmez: `login` 200 + `twofa_required: true` ile cevaplar.
 
 Yeni `AppError` alt sınıfları: `EmailNotVerifiedError` (403), `InvalidCodeError` (400),
 `InvalidPasswordError` (400).
 
 ### Mevcut kullanıcılar
 
-Migration, var olan tüm satırlar için `is_verified = true` yazar. Aksi halde bugünkü her
+Migration, var olan tüm satırlar için `is_verified = true` ve `is_twofa_active = false`
+yazar. Aksi halde bugünkü her
 kullanıcı hesabından kilitlenirdi. (Benim kararım.) `password_changed_at` mevcut satırlarda
 `NULL` kalır ve `NULL`, "hiç değiştirilmedi" anlamına gelir — token `iat` kontrolü bu durumda
-atlanır.
+atlanır. 2FA hiç kimsede açık gelmez: açmak kullanıcının kendi işidir.
 
 ### Zaten kayıtlı ve doğrulanmamış bir adresle kayıt
 
@@ -221,7 +292,10 @@ Geliştirmede kodun konsola basılması, "kodlar loglanmaz" kuralının bilinçl
 - `LoginPage`: `EMAIL_NOT_VERIFIED` hatasında doğrulama ekranına yönlendirir.
 - Yeni ekran `/verify`: 8 hane girişi, "tekrar gönder" (60 sn geri sayımlı).
 - Yeni ekran `/forgot-password`: adres → kod + yeni şifre, iki adım tek sayfada.
-- `SettingsPage`: şifre değiştirme bölümü (kod iste → mevcut şifre + kod + yeni şifre).
+- Yeni ekran `/login/2fa`: giriş `twofa_required` dönerse buraya gidilir, e-posta taşınır.
+- `SettingsPage`: şifre değiştirme bölümü (kod iste → mevcut şifre + kod + yeni şifre),
+  e-posta değiştirme bölümü (yeni adres + mevcut şifre → yeni adrese gelen kod), 2FA
+  açma/kapama anahtarı (mevcut şifre ister) ve hesap silme akışına 2FA açıkken kod alanı.
 - `store/useAppStore.ts`: her akış için eylemler; şifre değişiminde dönen yeni token çifti
   `tokenStorage.set` ile yazılır.
 
@@ -233,6 +307,11 @@ Geliştirmede kodun konsola basılması, "kodlar loglanmaz" kuralının bilinçl
 - Mail gönderici, FastAPI bağımlılığı olarak enjekte edilir; testler sahte bir göndericiyle
   kodu yakalar. Testler gerçek HTTP isteği atmaz.
 - Testlerdeki sahte Redis'in TTL'i desteklemesi gerekiyor (süresi dolmuş kod testi için).
+- Yeni testler (2FA ve e-posta): 2FA açıkken girişin token vermemesi ve `twofa_required`
+  dönmesi, `verify-2fa`'nın token vermesi, 2FA kapalıyken akışın değişmemesi, 2FA açıkken
+  kodsuz hesap silme denemesinin reddi, e-posta değiştirmede yanlış şifre, başkasına ait
+  adres (409), kod sonrası adresin gerçekten değişmesi ve eski adrese bilgilendirme
+  gittiğinin sahte göndericiden doğrulanması.
 - Yeni testler: doğrulanmamış giriş reddi, kod doğrulama, süresi dolmuş/yanlış kod, deneme
   limiti, amaçlar arası kod kullanılamaması, şifre sıfırlama sonrası eski token'ın reddi,
   oturum içi değiştirmede yanlış mevcut şifre, var olmayan adrese kod isteme → 204.
@@ -243,8 +322,9 @@ Frontend, backend'den **önce** yayınlanır. Tersi sırada, yeni 403 `EMAIL_NOT
 cevabını henüz tanımayan eski frontend onu "hesabınız askıya alındı" ekranı olarak gösterir
 ve yayın penceresi boyunca yeni kayıt olan herkes o ekranı görür. (Benim kararım.)
 
-Migration'daki iki kolon da `server_default` ile gelir (`is_verified` → `true`,
-`password_changed_at` → yok/`NULL`), böylece eski ve yeni kod aynı anda ayakta olabilir.
+Migration'daki üç kolon da `server_default` ile gelir (`is_verified` → `true`,
+`is_twofa_active` → `false`, `password_changed_at` → yok/`NULL`), böylece eski ve yeni kod
+aynı anda ayakta olabilir.
 
 ## Oluşturucuya bırakılanlar
 
@@ -253,5 +333,5 @@ Migration'daki iki kolon da `server_default` ile gelir (`is_verified` → `true`
 - Mailin metni ve HTML'i.
 - Doğrulama/sıfırlama ekranlarının görsel düzeni (mevcut `LoginPage`/`RegisterPage`
   desenlerini izler).
-- Tek bir migration mı iki mi (`is_verified` + `password_changed_at` aynı dosyada
-  olabilir).
+- Tek bir migration mı birkaç mı (`is_verified`, `is_twofa_active` ve `password_changed_at`
+  aynı dosyada olabilir).
