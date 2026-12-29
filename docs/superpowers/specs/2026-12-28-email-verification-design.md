@@ -63,7 +63,7 @@ hedefliyor.
   her an kapanabileceği için seçilmedi.
 
 Kullanıcı kararları: doğrulanmamış hesap **giriş yapamaz** (uyarı gösterilip kullandırılmaz);
-doğrulama **6 haneli kod** ile; **hem** şifremi unuttum **hem de** oturum içi şifre
+doğrulama **8 haneli kod** ile; **hem** şifremi unuttum **hem de** oturum içi şifre
 değiştirme kod ister.
 
 ## Kararlaştırılmış davranış
@@ -71,7 +71,7 @@ değiştirme kod ister.
 ### Kayıt ve doğrulama
 
 1. `POST /auth/register` hesabı bugünkü gibi açar, ama `is_verified = false` olarak, ve
-   "verify" amaçlı bir kod mailler. Cevap bugünkü gibi 201 + `UserRead`.
+   "verify" amaçlı 8 haneli bir kod mailler. Cevap bugünkü gibi 201 + `UserRead`.
 2. `POST /auth/login` şifre doğruysa bile, hesap doğrulanmamışsa **403 `EMAIL_NOT_VERIFIED`**
    döner ve token üretmez. Bu kontrol, bugünkü `is_blocked` kontrolü gibi **şifre
    doğrulandıktan sonra** yapılır — aksi halde uç nokta, e-posta tahmin eden birine adresin
@@ -115,19 +115,21 @@ saniyede üretilmiş geçerli bir token'ı reddetmeye ya da tersine kabul etmeye
 
 ### Kod kuralları
 
-- Uzunluk amaca göre: `verify` ve `change` **6 hane**, `reset` **8 hane**. Sıfırlama kodunu
-  tutturmak doğrudan hesap devri demek ve `forgot-password` kimlik doğrulaması istemediği
-  için saldırgan kodları kendi tetikleyebiliyor; 6 hanede sınırların çarpımı (kod başına 5
-  deneme × saatte 5 kod = günde ~600 tahmin) bir yıla yayılan ısrarlı saldırıda ~%20'ye
-  çıkıyordu. 8 hane bunu istatistiksel olarak anlamsız kılıyor ve yeni bir sayaç, kilit ya
-  da kullanıcının takılabileceği yeni bir durum eklemiyor. `verify`/`change` için aynı
-  matematik önemsiz: ilki yalnızca adresi doğrulanmış yapar, ikincisi mevcut şifreyi de ister.
-- Kod `secrets.randbelow(10**n)` ile üretilir ve başı sıfırlı olacak şekilde biçimlendirilir.
+- **Her kod 8 hane**, amacı ne olursa olsun. `secrets.randbelow(10**8)` ile üretilir ve başı
+  sıfırlı olacak şekilde biçimlendirilir. Tek bir sabit, amaca göre dallanma yok.
+  Gerekçe sıfırlama akışından geliyor: sıfırlama kodunu tutturmak doğrudan hesap devri demek
+  ve `forgot-password` kimlik doğrulaması istemediği için saldırgan kodları kendi
+  tetikleyebiliyor; 6 hanede sınırların çarpımı (kod başına 5 deneme × saatte 5 kod = günde
+  ~600 tahmin) bir yıla yayılan ısrarlı saldırıda ~%20'ye çıkıyordu. 8 hane bunu
+  istatistiksel olarak anlamsız kılıyor ve yeni bir sayaç, kilit ya da kullanıcının
+  takılabileceği yeni bir durum eklemiyor. `verify` ve `change` için bu uzunluk gerekli
+  değil (ilki yalnızca adresi doğrulanmış yapar, ikincisi mevcut şifreyi de ister), ama
+  hepsini aynı uzunlukta tutmak amaca göre farklı uzunluk taşımaktan daha az koda mal oluyor.
 - Redis anahtarı amaca göre ayrılır: `auth:code:{purpose}:{user_id}` — `purpose` ∈
   `verify | reset | change`. Bir akışın kodu diğerinde kullanılamaz.
 - Saklanan değer, sunucu sırrıyla (`jwt_secret`) anahtarlanmış bir **HMAC-SHA256**'dır, düz
-  sha256 değil: altı haneli kodun yalnızca 1.000.000 olasılığı var, düz özet anında geri
-  çevrilir. Karşılaştırma `hmac.compare_digest` ile yapılır.
+  sha256 değil: sekiz haneli kodun yalnızca 100.000.000 olasılığı var, düz özet sıradan bir
+  makinede saniyeler içinde geri çevrilir. Karşılaştırma `hmac.compare_digest` ile yapılır.
 - Ömür: 10 dakika. Yeni kod istemek eskisini geçersiz kılar (aynı anahtara yazılır).
 - Yanlış deneme limiti: kod başına 5. Sayaç, mevcut atomik `increment_with_expiry` ile
   tutulur (`auth:code:{purpose}:{user_id}:attempts`). Limit aşılınca kod silinir.
@@ -217,7 +219,7 @@ Geliştirmede kodun konsola basılması, "kodlar loglanmaz" kuralının bilinçl
 - `AUTH_ENDPOINTS` listesine yeni kimlik doğrulamasız uç noktalar eklenir.
 - `RegisterPage`: başarıda `/login` yerine doğrulama ekranına gider, e-postayı taşıyarak.
 - `LoginPage`: `EMAIL_NOT_VERIFIED` hatasında doğrulama ekranına yönlendirir.
-- Yeni ekran `/verify`: 6 hane girişi, "tekrar gönder" (60 sn geri sayımlı).
+- Yeni ekran `/verify`: 8 hane girişi, "tekrar gönder" (60 sn geri sayımlı).
 - Yeni ekran `/forgot-password`: adres → kod + yeni şifre, iki adım tek sayfada.
 - `SettingsPage`: şifre değiştirme bölümü (kod iste → mevcut şifre + kod + yeni şifre).
 - `store/useAppStore.ts`: her akış için eylemler; şifre değişiminde dönen yeni token çifti
