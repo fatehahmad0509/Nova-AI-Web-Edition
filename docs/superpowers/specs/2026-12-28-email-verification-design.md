@@ -18,13 +18,17 @@ hedefliyor.
 - Şifre değişince, o anki oturum dışındaki tüm oturumlar düşsün.
 - Kullanıcı e-posta adresini değiştirebilsin, yeni adresin sahibi olduğunu kanıtlayarak.
 - Kullanıcı isterse girişi maile giden bir kodla ikinci bir adıma bağlayabilsin (2FA).
+- Hesapta olan biten kritik şeyler kullanıcıya mail olarak bildirilsin: giriş yapıldı,
+  şifre değişti, e-posta değişti.
 
 ## Hedef olmayanlar
 
 - TOTP (telefondaki kod uygulaması), yedek kodlar, QR. 2FA bu işte yalnızca mail kodudur.
 - "Beni hatırla", cihaz listesi, oturum yönetimi ekranı.
 - Sosyal giriş (Google vb.).
-- Hoş geldin maili, bilgilendirme maili, mail şablonu yönetimi.
+- Hoş geldin maili, mail şablonu yönetimi, pazarlama maili.
+- Giriş bildiriminde konum/şehir bilgisi (geo-IP servisi gerektirir) ve cihaz/tarayıcı
+  bilgisi. Bildirimde yalnızca IP ve zaman yazar.
 - Mevcut `is_blocked` / askıya alma akışına dokunmak.
 
 ## Başarısızlık sayılacak şeyler (anti-hedefler)
@@ -249,6 +253,33 @@ sahibi, "şifremi unuttum" akışıyla hesabı devralabilir (madde 6). Not: `reg
 zaten hangi adreslerin kayıtlı olduğunu söylüyor; yeni uç noktaların hep aynı cevabı vermesi
 bu sızıntıyı genişletmemek içindir, var olanı kapatmak bu işin kapsamında değil.
 
+### Bildirim mailleri
+
+Kodların yanında üç bilgilendirme maili gider. Hiçbiri kod içermez, hiçbiri cevabı
+değiştirmez (hepsi istek akışının dışında, hata yutularak gönderilir):
+
+- **Giriş yapıldı.** Her başarılı girişte, hesabın adresine, "hesabınıza şu IP adresinden
+  giriş yapıldı" bilgisiyle. IP, `limiter.py` içindeki mevcut `_client_ip` yardımcısıyla
+  okunur — Cloudflare'in `cf-connecting-ip` başlığı, oradaki yorumlara göre bu dağıtımda
+  güvenilebilecek tek kaynak; `X-Forwarded-For` bilerek kullanılmıyor. Yardımcı şu an özel
+  (`_` önekli), bu akış için dışa açılır. Uç noktanın `Request` nesnesini servise geçirmesi
+  gerekir.
+  - 2FA açık kullanıcıda bildirim, kod gönderildiğinde değil, giriş **gerçekten
+    tamamlandığında** (yani `verify-2fa` token ürettiğinde) gider. (Benim kararım: aksi halde
+    mail, girişi tamamlamayan her şifre denemesinde de giderdi.)
+  - `POST /auth/refresh` bildirim üretmez: yeni bir giriş değil, var olan oturumun devamı.
+    (Benim kararım.)
+- **Şifreniz değiştirildi.** Hem oturum içi değiştirmede hem şifre sıfırlamada, hesabın
+  adresine.
+- **E-postanız değiştirildi.** Yalnızca **eski** adrese, değişiklik tamamlandıktan sonra.
+
+Kullanıcı kararı ve bilinen bedeli: bildirim **her** girişte gider, IP öncekiyle aynı olsa
+bile. Brevo ücretsiz planda günde 300 mail sınırı var ve kodlar da aynı kotadan gidiyor; kota
+dolarsa duracak şeyler arasında kayıt doğrulama ve şifre sıfırlama da var. Yani bu özellik,
+kullanıcı sayısı büyüdükçe önce kotayı, sonra ücretli plana geçişi zorunlu kılar. Sadece IP
+değiştiğinde göndermek (bir `last_login_ip` kolonu) bunu büyük ölçüde azaltırdı; kullanıcı her
+girişte bildirim almayı tercih etti.
+
 ### Mail gönderimi
 
 Mail, isteğin akışı **dışında** gönderilir (FastAPI `BackgroundTasks`) ve Brevo'dan dönen
@@ -307,6 +338,9 @@ Geliştirmede kodun konsola basılması, "kodlar loglanmaz" kuralının bilinçl
 - Mail gönderici, FastAPI bağımlılığı olarak enjekte edilir; testler sahte bir göndericiyle
   kodu yakalar. Testler gerçek HTTP isteği atmaz.
 - Testlerdeki sahte Redis'in TTL'i desteklemesi gerekiyor (süresi dolmuş kod testi için).
+- Bildirim testleri: başarılı girişte bildirim maili gittiği ve içinde test isteğinin IP'si
+  geçtiği, `refresh`'te gitmediği, 2FA açıkken yalnızca `verify-2fa` sonrası gittiği,
+  şifre değişiminde ve sıfırlamada gittiği — hepsi sahte göndericiden doğrulanır.
 - Yeni testler (2FA ve e-posta): 2FA açıkken girişin token vermemesi ve `twofa_required`
   dönmesi, `verify-2fa`'nın token vermesi, 2FA kapalıyken akışın değişmemesi, 2FA açıkken
   kodsuz hesap silme denemesinin reddi, e-posta değiştirmede yanlış şifre, başkasına ait
