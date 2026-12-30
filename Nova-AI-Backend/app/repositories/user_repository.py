@@ -79,6 +79,13 @@ class UserRepository:
         await self._db.refresh(user)
         return user
 
+    async def set_remember_history(self, user: User, enabled: bool) -> User:
+        user.remember_history = enabled
+        self._db.add(user)
+        await self._db.commit()
+        await self._db.refresh(user)
+        return user
+
     async def update_email(self, user: User, new_email: str) -> User:
         user.email = new_email.lower()
         self._db.add(user)

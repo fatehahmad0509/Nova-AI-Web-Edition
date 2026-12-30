@@ -13,6 +13,7 @@ engine = create_async_engine(
     settings.database_url,
     pool_pre_ping=True,
     echo=False,
+    hide_parameters=True,  # DB error text must not carry bound values (search terms, ids)
 )
 
 AsyncSessionLocal = async_sessionmaker(

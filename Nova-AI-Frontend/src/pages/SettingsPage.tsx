@@ -286,6 +286,8 @@ export default function SettingsPage() {
 
           </section>
 
+          <MemorySection />
+
           <SecuritySection />
 
           <section>
@@ -486,6 +488,44 @@ function Status({ error, notice }: { error: string | null; notice: string | null
   if (error) return <p role="alert" className="text-xs text-danger">{error}</p>;
   if (notice) return <p role="status" className="text-xs text-success">{notice}</p>;
   return null;
+}
+
+function MemorySection() {
+  const on = useAppStore((s) => s.user?.remember_history) !== false;
+  const setRememberHistory = useAppStore((s) => s.setRememberHistory);
+  const mem = useAction();
+
+  return (
+    <section className="space-y-4">
+      <h2 className="text-lg font-semibold text-text-heading">Memory</h2>
+      <div className="space-y-2 rounded-2xl border border-border bg-bg-card p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p id="memory-label" className="font-medium text-text-heading">Remember past conversations</p>
+            <p id="memory-desc" className="text-sm text-text-secondary">
+              Let Nova search your earlier chats when your question needs it.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-labelledby="memory-label"
+            aria-describedby="memory-desc"
+            disabled={mem.busy}
+            onClick={() => mem.run(() => setRememberHistory(!on))}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-accent-dark" : "bg-text-secondary"}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition-transform motion-reduce:transition-none ${on ? "translate-x-5" : ""}`}
+            />
+          </button>
+        </div>
+        <Status error={mem.error} notice={null} />
+      </div>
+    </section>
+  );
 }
 
 function SecuritySection() {

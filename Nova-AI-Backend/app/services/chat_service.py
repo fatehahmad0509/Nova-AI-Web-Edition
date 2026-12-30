@@ -45,6 +45,9 @@ class ChatService:
     # instructions) that Groq bills on *every* call regardless of message
     # content — used only to make the pre-flight budget check realistic.
     _FIXED_PROMPT_OVERHEAD_TOKENS = 150
+    # Extra fixed cost of the search_my_history schema + instruction paragraph.
+    # Snippet tokens are not reserved up front; real usage is billed after.
+    _HISTORY_TOOL_OVERHEAD_TOKENS = 60
 
     def __init__(
         self,
@@ -157,6 +160,8 @@ class ChatService:
             user.details[: GroqService.MAX_USER_CONTEXT_CHARS] if user.details else "",
         )
         estimated_tokens += self._FIXED_PROMPT_OVERHEAD_TOKENS
+        if user.remember_history:
+            estimated_tokens += self._HISTORY_TOOL_OVERHEAD_TOKENS
         if image_bytes is not None:
             # Rough fixed allowance for image tokens; the authoritative count
             # still comes from Groq's own usage after the call.
@@ -178,6 +183,17 @@ class ChatService:
         # avoid blowing past the daily cap mid-turn.
         search_allowance = await self._tokens.get_search_allowance(user)
 
+        history_search = None
+        if user.remember_history:
+            # user.id is captured here from the authenticated user; the model
+            # only supplies the query. Exclude ids are read after the user
+            # message is saved, so none is None.
+            exclude_ids = [m.id for m in history_for_llm] + [user_message.id]
+            user_id = user.id
+
+            async def history_search(query: str) -> list[dict]:
+                return await self._messages.search_user_history(user_id, query, exclude_ids)
+
         try:
             reply = await self._groq.generate_reply(
                 history_for_llm,
@@ -187,10 +203,16 @@ class ChatService:
                 user_context=user.details,
                 web_search_allowed=search_allowance > 0,
                 max_web_searches=search_allowance,
+                history_search=history_search,
             )
-        except GroqServiceError:
+        except GroqServiceError as exc:
             if title_task is not None:
                 title_task.cancel()
+            # Rounds that already ran were billed by Groq (and Tavily); count them.
+            if exc.prompt_tokens or exc.completion_tokens or exc.search_count:
+                await self._tokens.record_usage(
+                    user.id, exc.prompt_tokens, exc.completion_tokens, exc.search_count
+                )
             logger.error("Groq generation failed for conversation_id=%s", conversation.id)
             raise
 

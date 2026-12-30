@@ -16,7 +16,14 @@ class UserRead(BaseModel):
     plan: str
     is_verified: bool
     is_twofa_active: bool
+    remember_history: bool
     created_at: datetime
+
+
+class MemoryToggleRequest(BaseModel):
+    """Turn "Remember past conversations" on or off."""
+
+    enabled: bool
 
 
 class UserDetailsUpdate(BaseModel):

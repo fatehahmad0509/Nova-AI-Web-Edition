@@ -13,6 +13,9 @@ export default function Markdown({ content }: { content: string }) {
           a: ({ ...props }) => (
             <a {...props} target="_blank" rel="noopener noreferrer" />
           ),
+          // No inline images: a remote <img> would load without a click and could leak data in its URL.
+          // Plain text, not a link: an image inside [![a](i)](l) would nest <a> in <a>.
+          img: ({ src, alt }) => <span>{alt || src}</span>,
           code(props) {
             const { children, className, ...rest } = props as {
               children?: React.ReactNode;
