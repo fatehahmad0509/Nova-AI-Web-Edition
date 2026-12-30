@@ -491,7 +491,7 @@ class GroqService:
             logger.error("Groq API call failed: %s status=%s", type(exc).__name__, getattr(exc, "status_code", None))
             raise GroqServiceError(
                 "Failed to generate a response from Groq", prompt_tokens, completion_tokens, search_count
-            ) from exc
+            ) from None  # no chain: the SDK error text holds the response body
 
 
 def get_groq_service() -> GroqService:

@@ -210,9 +210,13 @@ class ChatService:
                 title_task.cancel()
             # Rounds that already ran were billed by Groq (and Tavily); count them.
             if exc.prompt_tokens or exc.completion_tokens or exc.search_count:
-                await self._tokens.record_usage(
-                    user.id, exc.prompt_tokens, exc.completion_tokens, exc.search_count
-                )
+                try:
+                    await self._tokens.record_usage(
+                        user.id, exc.prompt_tokens, exc.completion_tokens, exc.search_count
+                    )
+                except Exception as usage_exc:
+                    # type only; keeps the original GroqServiceError as the one that propagates
+                    logger.error("Usage record failed: %s", type(usage_exc).__name__)
             logger.error("Groq generation failed for conversation_id=%s", conversation.id)
             raise
 

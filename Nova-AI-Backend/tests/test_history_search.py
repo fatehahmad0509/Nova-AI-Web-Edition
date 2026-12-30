@@ -456,3 +456,30 @@ async def test_failed_turn_still_records_the_tokens_already_spent(client, unique
 
     usage = (await client.get("/users/me/usage", headers=headers)).json()
     assert usage["tokens_used_today"] == 730 and usage["searches_used_today"] == 1
+
+
+async def test_usage_record_failure_after_groq_error_leaks_nothing_and_keeps_502(
+    client, unique_email, monkeypatch, caplog
+):
+    import traceback
+
+    from app.services.groq_service import GroqServiceError
+    from app.services.token_service import TokenService
+
+    class _Failing(_RecordingGroq):
+        async def generate_reply(self, history, new_user_message, **kwargs):
+            raise GroqServiceError("x", prompt_tokens=5, completion_tokens=1) from RuntimeError("SECRET-EXCERPT")
+
+    async def _boom(self, *args, **kwargs):
+        raise ConnectionError("db dropped")
+
+    monkeypatch.setattr(TokenService, "record_usage", _boom)
+    headers = await _auth_headers(client, unique_email)
+    _use_groq(_Failing())
+
+    with caplog.at_level("DEBUG"):
+        response = await client.post("/chat", json={"conversation_id": None, "message": "hi"}, headers=headers)
+
+    assert response.status_code == 502 and response.json()["error"] == "ai_unavailable"
+    assert "SECRET-EXCERPT" not in caplog.text and "ConnectionError" in caplog.text
+    assert not any("SECRET-EXCERPT" in "".join(traceback.format_exception(*r.exc_info)) for r in caplog.records if r.exc_info)

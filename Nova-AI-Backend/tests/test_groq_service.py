@@ -681,3 +681,29 @@ async def test_engine_hides_bound_parameters_in_error_text():
     from app.db.session import engine
 
     assert engine.sync_engine.hide_parameters is True
+
+
+async def test_service_error_does_not_chain_the_sdk_error(monkeypatch):
+    import traceback
+
+    service, _, _ = _service(monkeypatch, [_groq_400("other"), _groq_400("other")])
+
+    with pytest.raises(GroqServiceError) as info:
+        await service.generate_reply([], "x")
+
+    assert info.value.__suppress_context__ and info.value.__cause__ is None
+    assert "SECRET-EXCERPT" not in "".join(traceback.format_exception(info.value))
+
+
+async def test_tavily_failure_log_has_type_only(monkeypatch, caplog):
+    from app.services import tavily_service
+
+    class _Boom:
+        def search(self, **kwargs):
+            raise RuntimeError("SECRET-EXCERPT detail")
+
+    service = tavily_service.TavilyService()
+    service._client = _Boom()
+    with caplog.at_level("ERROR"):
+        assert service.search("q") == []
+    assert "SECRET-EXCERPT" not in caplog.text and "RuntimeError" in caplog.text
