@@ -82,6 +82,9 @@ interface AppState {
   clearSendError: () => void;
 }
 
+/** Latest-request-wins guard for fetchConversation; bumped by every fetch and by clearCurrentConversation. */
+let conversationRequestId = 0;
+
 export const useAppStore = create<AppState>((set, get) => ({
   user: null,
   isAuthReady: false,
@@ -255,18 +258,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   fetchConversation: async (id: string) => {
+    const token = ++conversationRequestId;
     set({ isLoadingConversation: true, currentConversation: null, conversationError: null });
     try {
       const { data } = await api.get<ConversationDetailRead>(`/chat/conversations/${id}`);
+      if (token !== conversationRequestId) return;
       set({ currentConversation: data });
     } catch (err) {
+      if (token !== conversationRequestId) return;
       const normalized = err as ApiErrorShape;
       set({
         conversationError:
           normalized?.message || "Failed to load conversation. Please try again.",
       });
     } finally {
-      set({ isLoadingConversation: false });
+      if (token === conversationRequestId) set({ isLoadingConversation: false });
     }
   },
 
@@ -419,7 +425,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  clearCurrentConversation: () => set({ currentConversation: null, conversationError: null }),
+  clearCurrentConversation: () => {
+    conversationRequestId++; // invalidate any in-flight fetchConversation
+    set({ currentConversation: null, conversationError: null, isLoadingConversation: false });
+  },
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   setTheme: (theme) => {
     localStorage.setItem("nova_theme", theme);
