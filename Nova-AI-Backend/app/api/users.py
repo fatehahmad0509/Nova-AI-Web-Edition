@@ -20,7 +20,7 @@ from app.schemas.account import (
 )
 from app.schemas.auth import TokenResponse
 from app.schemas.common import MessageResponse
-from app.schemas.user import UsageRead, UserDetailsUpdate, UserRead
+from app.schemas.user import MemoryToggleRequest, UsageRead, UserDetailsUpdate, UserRead
 from app.services.account_service import AccountService
 from app.services.cache_service import CacheService, get_cache_service
 from app.services.mail_service import MailService, get_mail_service
@@ -95,6 +95,17 @@ async def update_my_details(
     Send an empty string to clear it.
     """
     updated_user = await user_repo.update_details(current_user, body.details)
+    return UserRead.model_validate(updated_user)
+
+
+@router.put("/me/memory", response_model=UserRead)
+async def set_my_memory(
+    body: MemoryToggleRequest,
+    current_user: User = Depends(get_current_user),
+    user_repo: UserRepository = Depends(get_user_repository),
+) -> UserRead:
+    """Turn "Remember past conversations" on or off (off = the history-search tool is not offered)."""
+    updated_user = await user_repo.set_remember_history(current_user, body.enabled)
     return UserRead.model_validate(updated_user)
 
 

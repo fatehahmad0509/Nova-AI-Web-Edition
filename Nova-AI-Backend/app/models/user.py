@@ -28,6 +28,8 @@ class User(Base):
     # (rows that existed before the migration must not be locked out). Intentional.
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("true"))
     is_twofa_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # "Remember past conversations": when true the model may search the user's older chats.
+    remember_history: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     # NULL = password never changed; used to invalidate older tokens.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     plan: Mapped[str] = mapped_column(

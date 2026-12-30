@@ -6,7 +6,7 @@ import { Lightbulb, Code2, Target, Salad, RefreshCw, AlertTriangle, X } from "lu
 import { useAppStore } from "../store/useAppStore";
 import Sidebar, { SidebarToggleButton } from "../components/Sidebar";
 import ChatMessage from "../components/ChatMessage";
-import { TypingIndicator, WebSearchIndicator, ThinkingIndicator, ImageAnalyzingIndicator } from "../components/TypingIndicator";
+import { TypingIndicator,ThinkingIndicator, ImageAnalyzingIndicator } from "../components/TypingIndicator";
 import ChatInput from "../components/ChatInput";
 
 const SUGGESTIONS = [
@@ -15,19 +15,6 @@ const SUGGESTIONS = [
   { icon: Target, text: "Say something to motivate me today" },
   { icon: Salad, text: "Suggest a healthy weekly meal plan" },
 ];
-
-const WEB_KEYWORDS = [
-  "news", "weather", "price", "dollar", "gold", "stock market", "how many", "euro",
-  "today", "current", "who", "breaking", "match", "score", "rate", "bitcoin",
-  "crypto", "election", "earthquake", "fire", "traffic", "flight", "bus",
-  "cinema", "movie", "series", "concert", "event", "stock", "interest",
-  "news", "weather", "price", "today", "current", "latest", "score",
-];
-
-function shouldSearch(message: string): boolean {
-  const lower = message.toLowerCase();
-  return WEB_KEYWORDS.some((kw) => lower.includes(kw));
-}
 
 export default function ChatPage() {
   const { conversationId } = useParams();
@@ -47,12 +34,10 @@ export default function ChatPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [showThinking, setShowThinking] = useState(false);
-  const [isWebSearching, setIsWebSearching] = useState(false);
 
   useEffect(() => {
     if (!isSending) {
       setShowThinking(false);
-      setIsWebSearching(false);
       return;
     }
     const timer = setTimeout(() => setShowThinking(true), 3000);
@@ -90,10 +75,6 @@ export default function ChatPage() {
 
   const handleSend = async (message: string, image?: { base64: string; mimeType: string }) => {
     if (!message && !image) return;
-
-    if (!image && shouldSearch(message)) {
-      setIsWebSearching(true);
-    }
 
     try {
       const newId = await sendMessage({
@@ -205,12 +186,6 @@ export default function ChatPage() {
                         initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
                         transition={{ duration: 0.25, ease: "easeOut" }}>
                         <ImageAnalyzingIndicator />
-                      </motion.div>
-                    ) : isWebSearching ? (
-                      <motion.div key="web"
-                        initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.25, ease: "easeOut" }}>
-                        <WebSearchIndicator />
                       </motion.div>
                     ) : showThinking ? (
                       <motion.div key="thinking"

@@ -74,6 +74,7 @@ interface AppState {
   requestEmailChange: (newEmail: string, currentPassword: string) => Promise<void>;
   confirmEmailChange: (code: string) => Promise<void>;
   setTwoFactor: (enabled: boolean, currentPassword: string) => Promise<void>;
+  setRememberHistory: (enabled: boolean) => Promise<void>;
   fetchUsage: () => Promise<void>;
   clearCurrentConversation: () => void;
   setSidebarOpen: (open: boolean) => void;
@@ -412,6 +413,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       enabled,
       current_password: currentPassword,
     });
+    set({ user: data });
+  },
+
+  setRememberHistory: async (enabled) => {
+    const { data } = await api.put<UserRead>("/users/me/memory", { enabled });
     set({ user: data });
   },
 

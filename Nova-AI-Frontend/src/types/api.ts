@@ -13,6 +13,7 @@ export interface UserRead {
   plan?: string | null;
   is_verified: boolean;
   is_twofa_active: boolean;
+  remember_history: boolean;
 }
 
 export interface TokenResponse {

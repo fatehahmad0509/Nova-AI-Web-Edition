@@ -5,6 +5,12 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     envVars: []
+    headers:
+      # Only img-src/object-src/base-uri on purpose: a remote image URL is the zero-click exfiltration
+      # channel for prompt injection. Scripts/styles/connect are left open until the API origin is pinned.
+      - path: /*
+        name: Content-Security-Policy
+        value: "img-src 'self' data:; object-src 'none'; base-uri 'self'"
     routes:
       - type: rewrite
         source: /*

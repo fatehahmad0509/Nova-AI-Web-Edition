@@ -33,7 +33,7 @@ class TavilyService:
                 })
             return results
         except Exception as exc:
-            logger.error("Tavily search failed: %s", exc)
+            logger.error("Tavily search failed: %s", type(exc).__name__)
             return []
 
 
