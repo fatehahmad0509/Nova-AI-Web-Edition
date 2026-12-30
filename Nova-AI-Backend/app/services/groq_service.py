@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -81,6 +82,40 @@ _EXCLUSIVE_ERROR = (
 def _is_tool_use_failed(exc: BadRequestError) -> bool:
     error = exc.body.get("error") if isinstance(exc.body, dict) else None
     return isinstance(error, dict) and error.get("code") == "tool_use_failed"
+
+
+def _clip(value: object, limit: int) -> str:
+    """One-line, length-capped text; non-strings are dropped (they could be anything)."""
+    return " ".join(value.split())[:limit] if isinstance(value, str) else "-"
+
+
+def _error_details(exc: BaseException) -> str:
+    """The ONLY description of an API error that may be logged.
+
+    Allow-list: type, HTTP status, and error.code/type/message from a dict body.
+    Never the SDK's str(exc) or the rest of the body: `failed_generation` is model
+    output and may hold excerpts of the user's private chat history. Must not raise.
+    """
+    try:
+        status = getattr(exc, "status_code", None)
+        body = getattr(exc, "body", None)
+        error = body.get("error") if isinstance(body, dict) else None
+        error = error if isinstance(error, dict) else {}
+        # The message can itself quote the generation: cut at the marker.
+        message = error.get("message")
+        if isinstance(message, str):
+            message = re.split("failed_generation", message, maxsplit=1, flags=re.I)[0]
+        return (
+            f"{type(exc).__name__} status={status if isinstance(status, int) else '-'} "
+            f"code={_clip(error.get('code'), 60)} type={_clip(error.get('type'), 60)} "
+            f"message={_clip(message, 300)!r}"
+        )
+    except Exception:
+        return type(exc).__name__
+
+
+def _request_context(model: str, round_no: int, tools: set[str], retried: bool) -> str:
+    return f" model={model} round={round_no} tools={sorted(tools)} retry={retried}"
 
 
 class GroqServiceError(Exception):
@@ -262,7 +297,7 @@ class GroqService:
             title = (response.choices[0].message.content or "").strip().strip("\"'").rstrip(".")
             return title or None
         except Exception as exc:
-            logger.warning("Title generation failed, falling back to truncation: %s", type(exc).__name__)
+            logger.warning("Title generation failed, falling back to truncation: %s", _error_details(exc))
             return None
 
     async def generate_reply(
@@ -298,6 +333,7 @@ class GroqService:
         prompt_tokens = 0
         completion_tokens = 0
         search_count = 0
+        round_no, retried, offered_names = -1, False, set()  # context for the error log
         try:
             # Always offer the tool while the user has quota left and let the model
             # decide. A separate yes/no classifier on the latest message alone
@@ -372,7 +408,8 @@ class GroqService:
                         raise
                     # Retry in place (no round spent, so it also works on the last
                     # round); a second 400 propagates.
-                    force_answer = True
+                    force_answer = retried = True
+                    logger.warning("Groq tool_use_failed, retrying without tools: %s", _error_details(exc) + _request_context(model, round_no, offered_names, retried))
                     request["tool_choice"] = "none"
                     response = await _client.chat.completions.create(**request)
 
@@ -425,7 +462,7 @@ class GroqService:
                                 result = {"note": _HISTORY_NOTE, "snippets": snippets}
                             except Exception as exc:
                                 # type only: DB error text can embed the user's search terms
-                                logger.warning("History search failed: %s", type(exc).__name__)
+                                logger.warning("History search failed: %s", _error_details(exc))
                                 result = {"error": "History search failed"}
                     elif history_count > 0 or search_count >= max_web_searches:
                         # Never call Tavily after private history is in context, or
@@ -487,8 +524,8 @@ class GroqService:
         except GroqServiceError:
             raise
         except Exception as exc:
-            # type/status only: the SDK message embeds the response body (may hold history excerpts)
-            logger.error("Groq API call failed: %s status=%s", type(exc).__name__, getattr(exc, "status_code", None))
+            # allow-listed details only: the SDK message embeds the response body (may hold history excerpts)
+            logger.error("Groq API call failed: %s", _error_details(exc) + _request_context(self._config.model, round_no, offered_names, retried))
             raise GroqServiceError(
                 "Failed to generate a response from Groq", prompt_tokens, completion_tokens, search_count
             ) from None  # no chain: the SDK error text holds the response body

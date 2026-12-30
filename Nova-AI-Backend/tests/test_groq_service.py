@@ -707,3 +707,46 @@ async def test_tavily_failure_log_has_type_only(monkeypatch, caplog):
     with caplog.at_level("ERROR"):
         assert service.search("q") == []
     assert "SECRET-EXCERPT" not in caplog.text and "RuntimeError" in caplog.text
+
+
+def _groq_error(body, status=400):
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    return BadRequestError(
+        f"Error code: {status} - {body}", response=httpx.Response(status, request=request), body=body
+    )
+
+
+async def test_groq_error_log_has_allow_listed_details_but_no_failed_generation(monkeypatch, caplog):
+    body = {"error": {"code": "tool_use_failed", "type": "invalid_request_error",
+                      "message": "Failed to call a function.", "failed_generation": "SECRET-EXCERPT x"}}
+    service, _, _ = _service(monkeypatch, [_groq_error(body), _groq_error(body)])
+    history_search, _ = _recording_history()
+
+    with caplog.at_level("WARNING"), pytest.raises(GroqServiceError):
+        await service.generate_reply([], "x", history_search=history_search)
+
+    assert "SECRET-EXCERPT" not in caplog.text
+    for part in ("status=400", "code=tool_use_failed", "type=invalid_request_error",
+                 "Failed to call a function.", "retry=True", "search_my_history", "round=0"):
+        assert part in caplog.text
+
+
+def test_error_details_cuts_message_at_failed_generation_marker_and_caps_length():
+    from app.services.groq_service import _error_details
+
+    msg = "Bad call. See 'Failed_Generation': SECRET-EXCERPT"
+    assert "SECRET-EXCERPT" not in _error_details(_groq_error({"error": {"message": msg}}))
+    assert len(_error_details(_groq_error({"error": {"message": "a" * 5000}}))) < 450
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, "SECRET-EXCERPT raw text", ["SECRET-EXCERPT"], {}, {"error": "SECRET-EXCERPT"},
+     {"error": {"code": 5, "type": ["SECRET-EXCERPT"], "message": {"x": "SECRET-EXCERPT"}}}],
+)
+def test_error_details_survives_odd_bodies_without_leaking(body):
+    from app.services.groq_service import _error_details
+
+    out = _error_details(_groq_error(body))
+    assert out.startswith("BadRequestError") and "SECRET-EXCERPT" not in out
+    assert _error_details(RuntimeError("SECRET-EXCERPT")).startswith("RuntimeError status=-")
