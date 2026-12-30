@@ -9,7 +9,7 @@ from app.config import settings
 from app.services import mail_service
 from app.services.mail_service import MailService
 
-HTML = "<p>Kod: <b>12345678</b></p>"
+HTML = "<p>Code: <b>12345678</b></p>"
 
 
 @pytest.fixture

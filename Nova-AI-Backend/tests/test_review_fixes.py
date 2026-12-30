@@ -336,7 +336,7 @@ async def test_stranger_forgot_spam_does_not_block_own_code_request(client, uniq
 # SEC-07
 async def test_twofa_toggle_sends_one_notice_each_way_without_code(client, unique_email):
     access = await _signed_in(client, unique_email)
-    for enabled, word in ((True, "açıldı"), (False, "kapatıldı")):
+    for enabled, word in ((True, "enabled"), (False, "disabled")):
         client.fake_mail.sent.clear()
         body = {"enabled": enabled, "current_password": PW}
         assert (await client.put("/users/me/2fa", json=body, headers=_h(access))).status_code == 200

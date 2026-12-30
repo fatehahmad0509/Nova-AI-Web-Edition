@@ -16,12 +16,12 @@ logger = get_logger(__name__)
 BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 _CODE_SUBJECTS = {
-    CodePurpose.VERIFY: "E-posta adresinizi doğrulayın",
-    CodePurpose.RESET: "Şifre sıfırlama kodunuz",
-    CodePurpose.PASSWORD: "Şifre değiştirme kodunuz",
-    CodePurpose.LOGIN: "Giriş doğrulama kodunuz",
-    CodePurpose.EMAIL_CHANGE: "E-posta değişikliği doğrulama kodunuz",
-    CodePurpose.DELETE: "Hesap silme doğrulama kodunuz",
+    CodePurpose.VERIFY: "Verify your email address",
+    CodePurpose.RESET: "Your password reset code",
+    CodePurpose.PASSWORD: "Your password change code",
+    CodePurpose.LOGIN: "Your sign-in verification code",
+    CodePurpose.EMAIL_CHANGE: "Your email change verification code",
+    CodePurpose.DELETE: "Your account deletion verification code",
 }
 
 
@@ -46,25 +46,25 @@ class MailService:
             logger.error("Mail send failed (%s)", type(exc).__name__)
 
     async def send_code(self, to_email: str, purpose: CodePurpose, code: str) -> None:
-        html = f"<p>Doğrulama kodunuz: <b>{escape(code)}</b></p><p>Kod 10 dakika geçerlidir. Bunu siz istemediyseniz bu maili yok sayın.</p>"
+        html = f"<p>Your verification code: <b>{escape(code)}</b></p><p>The code is valid for 10 minutes. If you did not request this, you can ignore this email.</p>"
         await self.send(to_email, _CODE_SUBJECTS[purpose], html)
 
     async def send_login_notice(self, to_email: str, ip: str, when: datetime) -> None:
-        html = f"<p>Hesabınıza {escape(ip)} IP adresinden {when:%Y-%m-%d %H:%M} UTC tarihinde giriş yapıldı.</p><p>Bu siz değilseniz şifrenizi hemen değiştirin.</p>"
-        await self.send(to_email, "Hesabınıza giriş yapıldı", html)
+        html = f"<p>Your account was signed in to from IP address {escape(ip)} on {when:%Y-%m-%d %H:%M} UTC.</p><p>If this was not you, change your password immediately.</p>"
+        await self.send(to_email, "New sign-in to your account", html)
 
     async def send_password_changed(self, to_email: str) -> None:
-        html = "<p>Hesabınızın şifresi değiştirildi.</p><p>Bunu siz yapmadıysanız hemen şifre sıfırlama akışını kullanın.</p>"
-        await self.send(to_email, "Şifreniz değiştirildi", html)
+        html = "<p>Your account password was changed.</p><p>If you did not do this, use the password reset flow right away.</p>"
+        await self.send(to_email, "Your password was changed", html)
 
     async def send_email_changed(self, to_old_email: str, new_email: str) -> None:
-        html = f"<p>Hesabınızın e-posta adresi {escape(new_email)} olarak değiştirildi.</p><p>Bunu siz yapmadıysanız destek ile iletişime geçin.</p>"
-        await self.send(to_old_email, "E-posta adresiniz değiştirildi", html)
+        html = f"<p>Your account email address was changed to {escape(new_email)}.</p><p>If you did not do this, contact support.</p>"
+        await self.send(to_old_email, "Your email address was changed", html)
 
     async def send_twofa_changed(self, to_email: str, enabled: bool) -> None:
-        state = "açıldı" if enabled else "kapatıldı"
-        html = f"<p>Hesabınızda e-posta kodlu iki adımlı doğrulama {escape(state)}.</p><p>Bunu siz yapmadıysanız şifrenizi hemen değiştirin.</p>"
-        await self.send(to_email, f"İki adımlı doğrulama {state}", html)
+        state = "enabled" if enabled else "disabled"
+        html = f"<p>Email-code two-step verification was {escape(state)} on your account.</p><p>If you did not do this, change your password immediately.</p>"
+        await self.send(to_email, f"Two-step verification {state}", html)
 
 
 def get_mail_service() -> MailService:

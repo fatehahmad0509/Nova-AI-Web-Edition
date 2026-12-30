@@ -40,7 +40,7 @@ async def test_login_sends_one_notice_with_ip(client, unique_email):
     await _account(client, unique_email)
     r = await _login(client, unique_email)
     assert r.status_code == 200
-    notices = _mails(client, unique_email, "Hesabınıza giriş yapıldı")
+    notices = _mails(client, unique_email, "New sign-in to your account")
     assert len(notices) == 1 and IP in notices[0]["html"]
     assert len(client.fake_mail.sent) == 1
     _no_code_in_notices(client)
@@ -59,14 +59,14 @@ async def test_failed_login_and_refresh_send_nothing(client, unique_email):
 async def test_twofa_notice_goes_out_after_verify_not_at_login(client, unique_email):
     await _account(client, unique_email, twofa=True)
     assert (await _login(client, unique_email)).json()["twofa_required"] is True
-    assert _mails(client, unique_email, "Hesabınıza giriş yapıldı") == []
+    assert _mails(client, unique_email, "New sign-in to your account") == []
     r = await client.post(
         "/auth/verify-2fa",
         json={"email": unique_email, "code": _code(client, unique_email)},
         headers={"cf-connecting-ip": IP},
     )
     assert r.status_code == 200
-    notices = _mails(client, unique_email, "Hesabınıza giriş yapıldı")
+    notices = _mails(client, unique_email, "New sign-in to your account")
     assert len(notices) == 1 and IP in notices[0]["html"]
     _no_code_in_notices(client)
 
@@ -78,7 +78,7 @@ async def test_failed_verify_2fa_sends_no_notice(client, unique_email):
     wrong = "00000000" if code != "00000000" else "11111111"
     r = await client.post("/auth/verify-2fa", json={"email": unique_email, "code": wrong})
     assert r.status_code == 400
-    assert _mails(client, unique_email, "Hesabınıza giriş yapıldı") == []
+    assert _mails(client, unique_email, "New sign-in to your account") == []
 
 
 @pytest.mark.parametrize("twofa", [False, True])
@@ -99,7 +99,7 @@ async def test_password_change_sends_notice(client, unique_email):
     assert (await client.post("/users/me/code", json={"purpose": "password"}, headers=h)).status_code == 204
     body = {"current_password": PW, "code": _code(client, unique_email), "new_password": NEW}
     assert (await client.put("/users/me/password", json=body, headers=h)).status_code == 200
-    assert len(_mails(client, unique_email, "Şifreniz değiştirildi")) == 1
+    assert len(_mails(client, unique_email, "Your password was changed")) == 1
     _no_code_in_notices(client)
 
 
@@ -108,7 +108,7 @@ async def test_password_reset_sends_notice(client, unique_email):
     assert (await client.post("/auth/forgot-password", json={"email": unique_email})).status_code == 204
     body = {"email": unique_email, "code": _code(client, unique_email), "new_password": NEW}
     assert (await client.post("/auth/reset-password", json=body)).status_code == 204
-    assert len(_mails(client, unique_email, "Şifreniz değiştirildi")) == 1
+    assert len(_mails(client, unique_email, "Your password was changed")) == 1
     _no_code_in_notices(client)
 
 
@@ -119,7 +119,7 @@ async def test_failed_reset_sends_no_notice(client, unique_email):
     wrong = "00000000" if code != "00000000" else "11111111"
     body = {"email": unique_email, "code": wrong, "new_password": NEW}
     assert (await client.post("/auth/reset-password", json=body)).status_code == 400
-    assert _mails(client, unique_email, "Şifreniz değiştirildi") == []
+    assert _mails(client, unique_email, "Your password was changed") == []
 
 
 async def test_email_change_notifies_old_address(client, unique_email):
@@ -134,6 +134,6 @@ async def test_email_change_notifies_old_address(client, unique_email):
     assert r.status_code == 204
     r = await client.put("/users/me/email", json={"code": _code(client, new_email)}, headers=h)
     assert r.status_code == 200
-    notices = _mails(client, unique_email, "E-posta adresiniz değiştirildi")
+    notices = _mails(client, unique_email, "Your email address was changed")
     assert len(notices) == 1 and new_email.lower() in notices[0]["html"]
     _no_code_in_notices(client)

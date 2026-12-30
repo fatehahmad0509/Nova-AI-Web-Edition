@@ -1,371 +1,393 @@
-# E-posta doğrulama ve şifre yönetimi — tasarım
+# Email verification and password management — design
 
-Tarih: 2026-12-28 · Dal: `email-verification`
+Date: 2026-12-28 · Branch: `email-verification`
 
-## Niyet ve neden
+## Intent and rationale
 
-Nova AI bugün kayıt olan herkese anında çalışan bir hesap veriyor: e-postanın gerçek olup
-olmadığı, kullanıcıya ait olup olmadığı hiç kontrol edilmiyor. Ayrıca şifre değiştirmenin
-hiçbir yolu yok — ne oturum içinden, ne de unutulduğunda. Bu iş, hesabın arkasında gerçek
-bir posta kutusu olduğunu garanti etmeyi ve şifreyi güvenli biçimde değiştirilebilir kılmayı
-hedefliyor.
+Today Nova AI gives everyone who signs up an account that works immediately: nobody ever
+checks whether the email is real or whether it belongs to the user. There is also no way at
+all to change a password — neither from within a session nor when it has been forgotten. This
+work aims to guarantee that a real mailbox stands behind every account and to make the
+password securely changeable.
 
-## Hedefler
+## Goals
 
-- Kayıttaki e-posta adresinin sahibi olduğu doğrulanmadan hesap kullanılamasın.
-- Şifresini unutan kullanıcı, posta kutusu üzerinden hesabını geri alabilsin.
-- Oturumu açık kullanıcı şifresini değiştirebilsin.
-- Şifre değişince, o anki oturum dışındaki tüm oturumlar düşsün.
-- Kullanıcı e-posta adresini değiştirebilsin, yeni adresin sahibi olduğunu kanıtlayarak.
-- Kullanıcı isterse girişi maile giden bir kodla ikinci bir adıma bağlayabilsin (2FA).
-- Hesapta olan biten kritik şeyler kullanıcıya mail olarak bildirilsin: giriş yapıldı,
-  şifre değişti, e-posta değişti.
+- An account cannot be used until ownership of the registered email address is verified.
+- A user who forgot their password can recover the account through their mailbox.
+- A signed-in user can change their password.
+- When the password changes, every session except the current one is dropped.
+- A user can change their email address by proving they own the new address.
+- If the user wants, sign-in can be tied to a second step with a code sent by mail (2FA).
+- Critical events on the account are reported to the user by mail: a sign-in happened,
+  the password changed, the email changed.
 
-## Hedef olmayanlar
+## Non-goals
 
-- TOTP (telefondaki kod uygulaması), yedek kodlar, QR. 2FA bu işte yalnızca mail kodudur.
-- "Beni hatırla", cihaz listesi, oturum yönetimi ekranı.
-- Sosyal giriş (Google vb.).
-- Hoş geldin maili, mail şablonu yönetimi, pazarlama maili.
-- Giriş bildiriminde konum/şehir bilgisi (geo-IP servisi gerektirir) ve cihaz/tarayıcı
-  bilgisi. Bildirimde yalnızca IP ve zaman yazar.
-- Mevcut `is_blocked` / askıya alma akışına dokunmak.
+- TOTP (authenticator app on the phone), backup codes, QR. In this work 2FA is only a mail code.
+- "Remember me", device list, session management screen.
+- Social login (Google, etc.).
+- Welcome mail, mail template management, marketing mail.
+- Location/city information in the sign-in notification (requires a geo-IP service) and
+  device/browser information. The notification states only the IP and the time.
+- Touching the existing `is_blocked` / suspension flow.
 
-## Başarısızlık sayılacak şeyler (anti-hedefler)
+## What counts as failure (anti-goals)
 
-- Mevcut kullanıcıların hesaplarından kilitlenmesi.
-- "Bu e-posta kayıtlı mı" bilgisinin yeni uç noktalarla sızdırılması.
-- Doğrulanmamış kullanıcının "hesabınız askıya alındı" ekranı görmesi.
-- Kullanıcı hatasının (yanlış kod, yanlış şifre) oturum düşmesine yol açması.
-- Kodların loglara düşmesi.
+- Existing users getting locked out of their accounts.
+- Leaking "is this email registered" through the new endpoints.
+- An unverified user seeing the "your account has been suspended" screen.
+- A user error (wrong code, wrong password) causing the session to drop.
+- Codes ending up in the logs.
 
-## Kısıtlar
+## Constraints
 
-- Backend Render'da ücretsiz planda: giden SMTP portları (25/465/587) Eylül 2025'ten beri
-  kapalı. Mail yalnızca HTTPS üzerinden gönderilebilir.
-- Mevcut `CacheService` Redis hatalarını yutup sessizce geçiyor (`cache_service.py`:
-  `set_json`, `get_json`). Kod yazımı bu akışta sessizce başarısız olamaz.
-- Tüm hata cevapları `{"success": false, "message": ..., "error": ...}` zarfını kullanıyor;
-  yeni hatalar da bu zarfa ve mevcut `AppError` sınıf hiyerarşisine uyacak.
-- Frontend bugün **her** 403'ü "hesap askıya alındı" olarak yorumluyor (`lib/api.ts`).
+- The backend runs on Render's free plan: outbound SMTP ports (25/465/587) have been closed
+  since September 2025. Mail can only be sent over HTTPS.
+- The existing `CacheService` swallows Redis errors and silently moves on (`cache_service.py`:
+  `set_json`, `get_json`). Writing a code cannot silently fail in this flow.
+- All error responses use the `{"success": false, "message": ..., "error": ...}` envelope;
+  new errors will also follow this envelope and the existing `AppError` class hierarchy.
+- Today the frontend interprets **every** 403 as "account suspended" (`lib/api.ts`).
 
-## Yaklaşımlar
+## Approaches
 
-İki eksende karar verildi.
+Decisions were made on two axes.
 
-**1. Kodlar nerede dursun?**
-- *(Seçildi)* **Redis**, mevcut `CacheService` üzerinden. Migration, repository ve temizlik
-  işi gerekmiyor; TTL dolunca kod kendiliğinden siliniyor. Bedeli: Redis yeniden başlarsa
-  bekleyen kodlar kaybolur (kullanıcı yeniden kod ister).
-- Yeni `verification_codes` tablosu. Kalıcı ve denetlenebilir, ama migration + repository +
-  süresi geçmişleri silen bir iş gerektiriyor. Tek kullanımlık 10 dakikalık kodlar için fazla.
+**1. Where should the codes live?**
+- *(Chosen)* **Redis**, through the existing `CacheService`. No migration, repository or
+  cleanup job needed; the code deletes itself when the TTL expires. Cost: if Redis restarts,
+  pending codes are lost (the user requests a new code).
+- A new `verification_codes` table. Persistent and auditable, but requires a migration + a
+  repository + a job that deletes expired rows. Too much for single-use 10-minute codes.
 
-**2. Brevo'ya nasıl bağlanılsın?**
-- *(Seçildi)* **HTTP API** (`POST https://api.brevo.com/v3/smtp/email`), `httpx` ile — zaten
-  kurulu. Render ücretsiz planda çalışan tek seçenek bu; Render'ın kendi önerisi de bu.
-  Bedeli: kod Brevo'ya özel olur.
-- SMTP relay (`aiosmtplib`, o da kurulu). İlk tercih buydu, Render'ın SMTP engeli yüzünden
-  elendi. Port 2525 toplulukta çalıştığı bildirilen ama Render'ın belgelemediği bir yol —
-  her an kapanabileceği için seçilmedi.
+**2. How should we connect to Brevo?**
+- *(Chosen)* **HTTP API** (`POST https://api.brevo.com/v3/smtp/email`), with `httpx` — already
+  installed. This is the only option that works on Render's free plan; it is also Render's own
+  recommendation. Cost: the code becomes Brevo-specific.
+- SMTP relay (`aiosmtplib`, also installed). This was the first choice, eliminated because of
+  Render's SMTP block. Port 2525 is a path the community reports as working but that Render
+  does not document — not chosen because it could be closed at any moment.
 
-Kullanıcı kararları: doğrulanmamış hesap **giriş yapamaz** (uyarı gösterilip kullandırılmaz);
-doğrulama **8 haneli kod** ile; **hem** şifremi unuttum **hem de** oturum içi şifre
-değiştirme kod ister. E-posta değiştirmede **yalnızca yeni adrese** kod gider, eski adres
-değişiklikten sonra bilgilendirme maili alır. 2FA, `users.is_twofa_active` kolonuyla
-kullanıcı başına açılıp kapanır.
+User decisions: an unverified account **cannot sign in** (it is not allowed in with a warning);
+verification uses an **8-digit code**; **both** forgot-password **and** in-session password
+change require a code. On email change the code goes **only to the new address**; the old
+address receives a notification mail after the change. 2FA is turned on and off per user via
+the `users.is_twofa_active` column.
 
-## Kararlaştırılmış davranış
+## Agreed behavior
 
-### Kayıt ve doğrulama
+### Registration and verification
 
-1. `POST /auth/register` hesabı bugünkü gibi açar, ama `is_verified = false` olarak, ve
-   "verify" amaçlı 8 haneli bir kod mailler. Cevap bugünkü gibi 201 + `UserRead`.
-2. `POST /auth/login` şifre doğruysa bile, hesap doğrulanmamışsa **403 `EMAIL_NOT_VERIFIED`**
-   döner ve token üretmez. Bu kontrol, bugünkü `is_blocked` kontrolü gibi **şifre
-   doğrulandıktan sonra** yapılır — aksi halde uç nokta, e-posta tahmin eden birine adresin
-   kayıtlı olduğunu söyler.
-3. `POST /auth/verify-email` `{email, code}` alır, kodu doğrular, `is_verified = true` yapar
-   ve **204** döner. Token döndürmez: kullanıcı normal şekilde giriş yapar. (Benim kararım —
-   token döndürmek, koda erişen herkese şifresiz oturum vermek demek olurdu.)
-4. `POST /auth/resend-verification` `{email}` alır. Hesabın var olup olmadığına, doğrulanmış
-   olup olmadığına bakmaksızın **her zaman 204** döner; mail yalnızca gerçekten doğrulanmamış
-   bir hesap varsa gider.
+1. `POST /auth/register` opens the account as it does today, but with `is_verified = false`,
+   and mails an 8-digit code for the "verify" purpose. The response is 201 + `UserRead` as today.
+2. `POST /auth/login`, even if the password is correct, returns **403 `EMAIL_NOT_VERIFIED`**
+   if the account is unverified, and issues no token. Like today's `is_blocked` check, this
+   check is done **after the password is verified** — otherwise the endpoint would tell
+   someone guessing emails that the address is registered.
+3. `POST /auth/verify-email` takes `{email, code}`, verifies the code, sets `is_verified = true`
+   and returns **204**. It does not return a token: the user signs in normally. (My decision —
+   returning a token would mean giving a passwordless session to anyone with access to the code.)
+4. `POST /auth/resend-verification` takes `{email}`. It **always returns 204**, regardless of
+   whether the account exists or is already verified; mail is only sent if a genuinely
+   unverified account exists.
 
-### Şifremi unuttum
+### Forgot password
 
-5. `POST /auth/forgot-password` `{email}` — her zaman 204, mail yalnızca hesap varsa gider.
-6. `POST /auth/reset-password` `{email, code, new_password}` — kodu doğrular, şifreyi
-   değiştirir, **hesabı doğrulanmış sayar** (posta kutusunun sahibi olduğu kanıtlandı; bu aynı
-   zamanda birinin başkasının adresiyle kayıt olup hesabı rehin almasının çıkış kapısıdır),
-   diğer tüm oturumları düşürür, 204 döner.
+5. `POST /auth/forgot-password` `{email}` — always 204, mail is only sent if the account exists.
+6. `POST /auth/reset-password` `{email, code, new_password}` — verifies the code, changes the
+   password, **marks the account as verified** (ownership of the mailbox has been proven; this
+   is also the way out when someone registers with another person's address and holds the
+   account hostage), drops all other sessions, returns 204.
 
-### Oturum içi şifre değiştirme
+### In-session password change
 
-7. Kod isteme, aşağıdaki 15. maddedeki ortak `POST /users/me/code` uç noktasıyla yapılır
-   (`purpose: "password"`).
-8. `PUT /users/me/password` `{current_password, code, new_password}` — mevcut şifreyi **ve**
-   kodu doğrular, şifreyi değiştirir, diğer oturumları düşürür ve **bu oturum için yeni bir
-   token çifti döner** (`TokenResponse`), böylece kullanıcı değişiklikten sonra dışarı
-   atılmaz.
+7. Requesting a code is done through the shared `POST /users/me/code` endpoint in item 15
+   below (`purpose: "password"`).
+8. `PUT /users/me/password` `{current_password, code, new_password}` — verifies the current
+   password **and** the code, changes the password, drops the other sessions and **returns a
+   new token pair for this session** (`TokenResponse`), so the user is not kicked out after
+   the change.
 
-### E-posta adresini değiştirme
+### Changing the email address
 
-9. `POST /users/me/email/request-code` `{new_email, current_password}` (kimlik doğrulamalı) —
-   mevcut şifreyi doğrular, yeni adres başka bir hesapta kayıtlıysa 409 verir, `email_change`
-   amaçlı kodu **yeni adrese** yollar, 204 döner. Bekleyen değişiklik Redis'te kodla aynı
-   anahtarda durur (yeni adres + kod birlikte), yani veritabanına "bekleyen e-posta" kolonu
-   eklemeye gerek yok. (Benim kararım.)
-10. `PUT /users/me/email` `{code}` (kimlik doğrulamalı) — kodu doğrular, adresi değiştirir,
-    `is_verified` true kalır (yeni adres kodla kanıtlandı), **eski adrese** "e-postanız
-    değiştirildi" bilgilendirme maili gönderir ve güncellenmiş `UserRead` döner.
+9. `POST /users/me/email/request-code` `{new_email, current_password}` (authenticated) —
+   verifies the current password, returns 409 if the new address is registered to another
+   account, sends the `email_change` purpose code **to the new address**, returns 204. The
+   pending change lives in Redis under the same key as the code (new address + code together),
+   so there is no need to add a "pending email" column to the database. (My decision.)
+10. `PUT /users/me/email` `{code}` (authenticated) — verifies the code, changes the address,
+    `is_verified` stays true (the new address was proven with the code), sends a "your email
+    address was changed" notification mail **to the old address** and returns the updated
+    `UserRead`.
 
-Mevcut şifrenin de istenmesi benim kararım: e-posta, şifre sıfırlama dahil her şeyin bağlı
-olduğu kök: yalnızca açık bir oturumla taşınabilir olmamalı.
+Also requiring the current password is my decision: the email is the root that everything,
+including password reset, depends on: it should not be movable with just an open session.
 
-Bilinen açık, kullanıcı kararıyla kabul edildi: oturumu ele geçiren biri (açık bırakılmış
-bilgisayar, çalınan token) mevcut şifreyi de biliyorsa adresi kendi adresine taşıyabilir;
-eski adres bunu ancak olup bittikten sonra öğrenir ve geri alma yolu yoktur, çünkü artık
-hesabın adresi saldırganınkidir. Eski adresten de kod istemek (çift onay) bunu kapatırdı;
-kullanıcı tek maille yetinmeyi seçti. Yarın fikir değişirse, eklenecek şey eski adrese ikinci
-bir `email_change_old` amaçlı kod ve ekranda ikinci bir alandır.
+Known gap, accepted by user decision: someone who hijacks the session (a computer left
+unlocked, a stolen token) and also knows the current password can move the address to their
+own; the old address only learns about it after the fact and there is no way to undo it,
+because the account's address is now the attacker's. Also requesting a code from the old
+address (double confirmation) would close this; the user chose to settle for a single mail. If
+the decision changes later, what needs to be added is a second code with the `email_change_old`
+purpose to the old address and a second field on the screen.
 
-Eşzamanlılık: aynı yeni adresi iki hesap aynı anda onaylarsa, `email` üzerindeki benzersizlik
-indeksi kaybedeni reddeder; bu, `UserRepository.create`'teki mevcut desenle aynı şekilde
-`IntegrityError` yakalanıp 409'a çevrilir. (Benim kararım.)
+Concurrency: if two accounts confirm the same new address at the same time, the uniqueness
+index on `email` rejects the loser; this is caught as `IntegrityError` and turned into 409,
+the same way as the existing pattern in `UserRepository.create`. (My decision.)
 
-### İki faktörlü doğrulama (mail kodu)
+### Two-factor authentication (mail code)
 
-`users` tablosuna `is_twofa_active` kolonu eklenir (varsayılan ve `server_default`: false).
-Kapalıyken giriş bugünkü gibi çalışır. Açıkken kod **yalnızca iki işlemde** istenir:
+An `is_twofa_active` column is added to the `users` table (default and `server_default`: false).
+When it is off, sign-in works as it does today. When it is on, a code is requested **in only
+two operations**:
 
-- **Giriş.** Asıl kazanç burada; şifre doğru olsa bile token verilmez.
-- **Hesap silme.** Geri dönüşü olmayan tek işlem ve bugünkü tek koruması mevcut şifre.
-  (Benim kararım — kullanıcı bunu saymamıştı.)
+- **Sign-in.** This is where the real gain is; no token is issued even if the password is correct.
+- **Account deletion.** The only irreversible operation, and today its only protection is the
+  current password. (My decision — the user had not listed this.)
 
-Diğer işlemler zaten kod istiyor: şifre değiştirme, şifre sıfırlama ve e-posta değiştirme
-2FA'dan bağımsız olarak kod ister, yani 2FA onlarda hiçbir şeyi değiştirmez.
+The other operations already require a code: password change, password reset and email change
+require a code independently of 2FA, so 2FA changes nothing in them.
 
-11. `POST /auth/login` cevabı `LoginResponse`'a döner: `access_token`, `refresh_token`
-    (ikisi de opsiyonel) ve `twofa_required: bool = False`. 2FA kapalıysa cevap bugünküyle
-    aynı şekli taşır. Açıksa token üretilmez, `login` amaçlı kod maillenir ve
-    `{"twofa_required": true}` döner — **200 ile**, çünkü bu bir hata değil, akışın bir
-    adımı. (Benim kararım: tek model, frontend tek bayrağa bakar; eski frontend'e yeni
-    backend takılmaz çünkü bayrak tanımsız olunca `false` gibi davranır.)
-12. `POST /auth/verify-2fa` `{email, code}` — kodu doğrular ve `TokenResponse` döner.
-    Şifre burada tekrar istenmez: `login` amaçlı kod **yalnızca şifre doğru girildiyse**
-    üretilmiş olabilir, yani kodun varlığı şifrenin bilindiğinin kanıtıdır. Kod tek
-    kullanımlık, 10 dakikalık ve 5 denemeliktir.
-13. `PUT /users/me/2fa` `{enabled, current_password}` — 2FA'yı açar veya kapatır. Her iki
-    yön de mevcut şifreyi ister. (Benim kararım.) Bu yeterli bir engel, çünkü oturumu ele
-    geçiren biri mevcut şifreyi bilmiyorsa 2FA'yı kapatamaz; şifreyi değiştirmeyi deneyeceği
-    yol da zaten hem mevcut şifreyi hem posta kutusunu istiyor.
-14. `DELETE /users/me` bugünkü gibi mevcut şifreyi ister; `is_twofa_active` açıksa gövdeye
-    `code` de eklenir ve `delete` amaçlı kod doğrulanır.
-15. `POST /users/me/code` `{purpose}` (kimlik doğrulamalı), `purpose` ∈ `password | delete` —
-    oturumdaki kullanıcının adresine o amaç için kod yollar, 204. Bu, 7. maddedeki
-    `request-code` uç noktasının yerine geçer: iki ayrı uç nokta yerine tek uç nokta, çünkü
-    ikisi de aynı işi yapıyor. (Benim kararım.) E-posta değiştirme kendi uç noktasında kalır,
-    çünkü gövdesinde yeni adres ve mevcut şifre var.
+11. The `POST /auth/login` response becomes `LoginResponse`: `access_token`, `refresh_token`
+    (both optional) and `twofa_required: bool = False`. If 2FA is off, the response has the
+    same shape as today. If it is on, no token is issued, a `login` purpose code is mailed and
+    `{"twofa_required": true}` is returned — **with 200**, because this is not an error but a
+    step in the flow. (My decision: one model, the frontend looks at a single flag; the new
+    backend does not break the old frontend, because when the flag is undefined it behaves
+    like `false`.)
+12. `POST /auth/verify-2fa` `{email, code}` — verifies the code and returns `TokenResponse`.
+    The password is not requested again here: a `login` purpose code can only have been
+    generated **if the password was entered correctly**, so the existence of the code is proof
+    that the password is known. The code is single-use, valid for 10 minutes, with 5 attempts.
+13. `PUT /users/me/2fa` `{enabled, current_password}` — turns 2FA on or off. Both directions
+    require the current password. (My decision.) This is a sufficient barrier, because someone
+    who hijacks the session cannot turn off 2FA without knowing the current password; and the
+    route they would try for changing the password already requires both the current password
+    and the mailbox.
+14. `DELETE /users/me` requires the current password as it does today; if `is_twofa_active` is
+    on, `code` is also added to the body and the `delete` purpose code is verified.
+15. `POST /users/me/code` `{purpose}` (authenticated), `purpose` ∈ `password | delete` —
+    sends a code for that purpose to the signed-in user's address, 204. This replaces the
+    `request-code` endpoint from item 7: a single endpoint instead of two separate ones,
+    because both do the same job. (My decision.) Email change stays on its own endpoint,
+    because its body contains the new address and the current password.
 
-Şifre sıfırlama 2FA'yı atlatmaz: sıfırlama token döndürmüyor (204), kullanıcı sonrasında
-normal girişten geçiyor ve 2FA açıksa orada kod isteniyor.
+Password reset does not bypass 2FA: reset does not return a token (204), the user then goes
+through normal sign-in, and if 2FA is on, a code is requested there.
 
-### Oturumları düşürme
+### Dropping sessions
 
-Bugün iptal mekanizması yalnızca çıkış yapılan refresh token'ın `jti`'sini kara listeye
-almak; kullanıcının token'larının bir listesi yok, erişim token'ları da 24 saat yaşıyor.
-Bu yüzden `users` tablosuna `password_changed_at` eklenir ve `iat` değeri bundan **eski**
-olan token'lar hem `AuthService.refresh` hem `get_current_user` içinde reddedilir
-(`UnauthorizedError`). `iat` saniye hassasiyetinde olduğu için karşılaştırma `<` ile yapılır
-ve değişiklik sonrası yeni token'lar, `password_changed_at` yazıldıktan **sonra** üretilir.
-`password_changed_at`, veritabanı saatinden değil uygulama saatinden ve tam saniyeye
-yuvarlanarak yazılır — `iat` de tam saniye olduğu için iki saat kaynağını karıştırmak, aynı
-saniyede üretilmiş geçerli bir token'ı reddetmeye ya da tersine kabul etmeye yol açardı.
-(Benim kararım.)
+Today the only revocation mechanism is blacklisting the `jti` of the refresh token being
+logged out; there is no list of a user's tokens, and access tokens live for 24 hours.
+Therefore `password_changed_at` is added to the `users` table, and tokens whose `iat` value is
+**older** than it are rejected in both `AuthService.refresh` and `get_current_user`
+(`UnauthorizedError`). Because `iat` has second precision, the comparison is done with `<`,
+and after the change the new tokens are generated **after** `password_changed_at` is written.
+`password_changed_at` is written from the application clock, not the database clock, rounded
+to the whole second — since `iat` is also a whole second, mixing two clock sources would lead
+to rejecting a valid token generated in the same second, or conversely accepting one.
+(My decision.)
 
-### Kod kuralları
+### Code rules
 
-- **Her kod 8 hane**, amacı ne olursa olsun. `secrets.randbelow(10**8)` ile üretilir ve başı
-  sıfırlı olacak şekilde biçimlendirilir. Tek bir sabit, amaca göre dallanma yok.
-  Gerekçe sıfırlama akışından geliyor: sıfırlama kodunu tutturmak doğrudan hesap devri demek
-  ve `forgot-password` kimlik doğrulaması istemediği için saldırgan kodları kendi
-  tetikleyebiliyor; 6 hanede sınırların çarpımı (kod başına 5 deneme × saatte 5 kod = günde
-  ~600 tahmin) bir yıla yayılan ısrarlı saldırıda ~%20'ye çıkıyordu. 8 hane bunu
-  istatistiksel olarak anlamsız kılıyor ve yeni bir sayaç, kilit ya da kullanıcının
-  takılabileceği yeni bir durum eklemiyor. `verify` ve `password` için bu uzunluk gerekli
-  değil (ilki yalnızca adresi doğrulanmış yapar, ikincisi mevcut şifreyi de ister), ama
-  hepsini aynı uzunlukta tutmak amaca göre farklı uzunluk taşımaktan daha az koda mal oluyor.
-- Redis anahtarı amaca göre ayrılır: `auth:code:{purpose}:{user_id}` — `purpose` ∈
-  `verify | reset | password | login | email_change | delete`. Bir akışın kodu diğerinde
-  kullanılamaz.
-- Saklanan değer, sunucu sırrıyla (`jwt_secret`) anahtarlanmış bir **HMAC-SHA256**'dır, düz
-  sha256 değil: sekiz haneli kodun yalnızca 100.000.000 olasılığı var, düz özet sıradan bir
-  makinede saniyeler içinde geri çevrilir. Karşılaştırma `hmac.compare_digest` ile yapılır.
-- Ömür: 10 dakika. Yeni kod istemek eskisini geçersiz kılar (aynı anahtara yazılır).
-- Yanlış deneme limiti: kod başına 5. Sayaç, mevcut atomik `increment_with_expiry` ile
-  tutulur (`auth:code:{purpose}:{user_id}:attempts`). Limit aşılınca kod silinir.
-- Başarılı doğrulamada kod silinir (tek kullanımlık).
-- Yeni kod verilince yanlış deneme sayacı da sıfırlanır; aksi halde tükenmiş bir sayaç,
-  taze kodu daha ilk denemede reddederdi. (Benim kararım.)
-- Kod Redis'e **yazılamazsa mail gönderilmez**: `CacheService.set_json` hatayı yuttuğu için
-  bu akış, yazdıktan sonra okuyup doğrulayan ya da hatayı yutmayan bir yol kullanır. Aksi
-  halde kullanıcı, hiç çalışmayacak bir kod alır.
-- Kodlar hiçbir koşulda loglanmaz.
-- Adres başına sınır, hesabın var olup olmadığı **kontrol edilmeden önce** sayılır; aksi
-  halde 429'un yalnızca kayıtlı adreslerde çıkması, "hep aynı cevap" kuralını delerdi.
-  (Benim kararım.)
-- Kod isteme uç noktaları (`register`, `resend-verification`, `forgot-password`,
-  `request-code`) hem IP hem de hedef adres başına sınırlanır: adres başına 60 saniyede 1,
-  saatte 5. IP sınırı mevcut `rate_limit` bağımlılığıyla; adres sınırı, `rate_limit` yalnızca
-  `ip` ve `user` desteklediği için servis katmanında `increment_with_expiry` ile.
+- **Every code is 8 digits**, whatever its purpose. It is generated with
+  `secrets.randbelow(10**8)` and formatted with leading zeros. A single constant, no branching
+  by purpose. The rationale comes from the reset flow: guessing a reset code directly means
+  account takeover, and since `forgot-password` requires no authentication, the attacker can
+  trigger codes themselves; at 6 digits the product of the limits (5 attempts per code × 5
+  codes per hour = ~600 guesses per day) reached ~20% in a persistent attack spread over a
+  year. 8 digits makes this statistically meaningless and adds no new counter, lock or new
+  state the user could get stuck in. This length is not necessary for `verify` and `password`
+  (the first only marks the address as verified, the second also requires the current
+  password), but keeping them all the same length costs less code than carrying different
+  lengths per purpose.
+- The Redis key is separated by purpose: `auth:code:{purpose}:{user_id}` — `purpose` ∈
+  `verify | reset | password | login | email_change | delete`. A code from one flow cannot be
+  used in another.
+- The stored value is an **HMAC-SHA256** keyed with the server secret (`jwt_secret`), not plain
+  sha256: an eight-digit code has only 100,000,000 possibilities, and a plain hash is reversed
+  in seconds on an ordinary machine. Comparison is done with `hmac.compare_digest`.
+- Lifetime: 10 minutes. Requesting a new code invalidates the old one (it is written to the
+  same key).
+- Wrong attempt limit: 5 per code. The counter is kept with the existing atomic
+  `increment_with_expiry` (`auth:code:{purpose}:{user_id}:attempts`). When the limit is
+  exceeded, the code is deleted.
+- On successful verification the code is deleted (single-use).
+- When a new code is issued, the wrong attempt counter is also reset; otherwise an exhausted
+  counter would reject the fresh code on the very first attempt. (My decision.)
+- If the code **cannot be written** to Redis, **no mail is sent**: because
+  `CacheService.set_json` swallows the error, this flow uses a path that reads back after
+  writing to verify, or one that does not swallow the error. Otherwise the user would receive
+  a code that will never work.
+- Codes are never logged under any circumstances.
+- The per-address limit is counted **before checking** whether the account exists; otherwise
+  429 appearing only for registered addresses would break the "always the same response" rule.
+  (My decision.)
+- The code request endpoints (`register`, `resend-verification`, `forgot-password`,
+  `request-code`) are limited both per IP and per target address: per address 1 per 60
+  seconds, 5 per hour. The IP limit uses the existing `rate_limit` dependency; the address
+  limit uses `increment_with_expiry` in the service layer, since `rate_limit` only supports
+  `ip` and `user`.
 
-### Hata kodları
+### Error codes
 
-Yeni uç noktalar kullanıcı hatasında **asla 401 dönmez** — 401, frontend'in sessiz token
-yenileme ve "oturumunuz doldu" akışını tetikler. Hepsi 400 döner:
+The new endpoints **never return 401** on user error — 401 triggers the frontend's silent
+token refresh and "your session has expired" flow. They all return 400:
 
-| Durum | HTTP | `error` |
+| Situation | HTTP | `error` |
 |---|---|---|
-| Doğrulanmamış hesap giriş denemesi | 403 | `EMAIL_NOT_VERIFIED` |
-| Kod yanlış / süresi dolmuş / yok | 400 | `INVALID_CODE` |
-| Çok fazla yanlış deneme | 400 | `INVALID_CODE` (kod silinir, ayrı kod verilmez) |
-| Oturum içi değiştirmede/silmede mevcut şifre yanlış | 400 | `INVALID_PASSWORD` |
-| Yeni e-posta başka bir hesapta kayıtlı | 409 | `conflict` (mevcut `ConflictError`) |
-| Adres başına kod isteme sınırı | 429 | `rate_limited` (mevcut `RateLimitError`) |
+| Sign-in attempt by an unverified account | 403 | `EMAIL_NOT_VERIFIED` |
+| Code wrong / expired / missing | 400 | `INVALID_CODE` |
+| Too many wrong attempts | 400 | `INVALID_CODE` (code is deleted, no separate code given) |
+| Current password wrong on in-session change/deletion | 400 | `INVALID_PASSWORD` |
+| New email registered to another account | 409 | `conflict` (existing `ConflictError`) |
+| Per-address code request limit | 429 | `rate_limited` (existing `RateLimitError`) |
 
-2FA gerektiğinde hata dönülmez: `login` 200 + `twofa_required: true` ile cevaplar.
+No error is returned when 2FA is required: `login` responds with 200 + `twofa_required: true`.
 
-Yeni `AppError` alt sınıfları: `EmailNotVerifiedError` (403), `InvalidCodeError` (400),
+New `AppError` subclasses: `EmailNotVerifiedError` (403), `InvalidCodeError` (400),
 `InvalidPasswordError` (400).
 
-### Mevcut kullanıcılar
+### Existing users
 
-Migration, var olan tüm satırlar için `is_verified = true` ve `is_twofa_active = false`
-yazar. Aksi halde bugünkü her
-kullanıcı hesabından kilitlenirdi. (Benim kararım.) `password_changed_at` mevcut satırlarda
-`NULL` kalır ve `NULL`, "hiç değiştirilmedi" anlamına gelir — token `iat` kontrolü bu durumda
-atlanır. 2FA hiç kimsede açık gelmez: açmak kullanıcının kendi işidir.
+The migration writes `is_verified = true` and `is_twofa_active = false` for all existing rows.
+Otherwise every current
+user would be locked out of their account. (My decision.) `password_changed_at` stays `NULL`
+on existing rows, and `NULL` means "never changed" — the token `iat` check is skipped in this
+case. 2FA comes enabled for no one: turning it on is the user's own business.
 
-### Zaten kayıtlı ve doğrulanmamış bir adresle kayıt
+### Registering with an already registered and unverified address
 
-`register` bugünkü davranışını korur: 409 `conflict`. Yeni kod göndermez. Adresin gerçek
-sahibi, "şifremi unuttum" akışıyla hesabı devralabilir (madde 6). Not: `register`'ın 409'u
-zaten hangi adreslerin kayıtlı olduğunu söylüyor; yeni uç noktaların hep aynı cevabı vermesi
-bu sızıntıyı genişletmemek içindir, var olanı kapatmak bu işin kapsamında değil.
+`register` keeps its current behavior: 409 `conflict`. It does not send a new code. The real
+owner of the address can take over the account through the "forgot password" flow (item 6).
+Note: `register`'s 409 already reveals which addresses are registered; the new endpoints
+always giving the same response is meant not to widen this leak; closing the existing one is
+outside the scope of this work.
 
-### Bildirim mailleri
+### Notification mails
 
-Kodların yanında üç bilgilendirme maili gider. Hiçbiri kod içermez, hiçbiri cevabı
-değiştirmez (hepsi istek akışının dışında, hata yutularak gönderilir):
+Besides the codes, three notification mails are sent. None of them contain a code, none of
+them change the response (all are sent outside the request flow, with errors swallowed):
 
-- **Giriş yapıldı.** Her başarılı girişte, hesabın adresine, "hesabınıza şu IP adresinden
-  giriş yapıldı" bilgisiyle. IP, `limiter.py` içindeki mevcut `_client_ip` yardımcısıyla
-  okunur — Cloudflare'in `cf-connecting-ip` başlığı, oradaki yorumlara göre bu dağıtımda
-  güvenilebilecek tek kaynak; `X-Forwarded-For` bilerek kullanılmıyor. Yardımcı şu an özel
-  (`_` önekli), bu akış için dışa açılır. Uç noktanın `Request` nesnesini servise geçirmesi
-  gerekir.
-  - 2FA açık kullanıcıda bildirim, kod gönderildiğinde değil, giriş **gerçekten
-    tamamlandığında** (yani `verify-2fa` token ürettiğinde) gider. (Benim kararım: aksi halde
-    mail, girişi tamamlamayan her şifre denemesinde de giderdi.)
-  - `POST /auth/refresh` bildirim üretmez: yeni bir giriş değil, var olan oturumun devamı.
-    (Benim kararım.)
-- **Şifreniz değiştirildi.** Hem oturum içi değiştirmede hem şifre sıfırlamada, hesabın
-  adresine.
-- **E-postanız değiştirildi.** Yalnızca **eski** adrese, değişiklik tamamlandıktan sonra.
+- **New sign-in to your account.** On every successful sign-in, to the account's address, with
+  the information "a sign-in to your account was made from this IP address". The IP is read
+  with the existing `_client_ip` helper in `limiter.py` — according to the comments there,
+  Cloudflare's `cf-connecting-ip` header is the only trustworthy source in this deployment;
+  `X-Forwarded-For` is deliberately not used. The helper is currently private (`_` prefixed);
+  it is made public for this flow. The endpoint needs to pass the `Request` object to the
+  service.
+  - For a user with 2FA on, the notification is sent not when the code is sent, but when the
+    sign-in is **actually completed** (i.e. when `verify-2fa` issues a token). (My decision:
+    otherwise the mail would also be sent on every password attempt that does not complete
+    the sign-in.)
+  - `POST /auth/refresh` produces no notification: it is not a new sign-in but the
+    continuation of an existing session. (My decision.)
+- **Your password was changed.** Both on in-session change and on password reset, to the
+  account's address.
+- **Your email address was changed.** Only to the **old** address, after the change is
+  completed.
 
-Kullanıcı kararı ve bilinen bedeli: bildirim **her** girişte gider, IP öncekiyle aynı olsa
-bile. Brevo ücretsiz planda günde 300 mail sınırı var ve kodlar da aynı kotadan gidiyor; kota
-dolarsa duracak şeyler arasında kayıt doğrulama ve şifre sıfırlama da var. Yani bu özellik,
-kullanıcı sayısı büyüdükçe önce kotayı, sonra ücretli plana geçişi zorunlu kılar. Sadece IP
-değiştiğinde göndermek (bir `last_login_ip` kolonu) bunu büyük ölçüde azaltırdı; kullanıcı her
-girişte bildirim almayı tercih etti.
+User decision and its known cost: the notification is sent on **every** sign-in, even if the
+IP is the same as before. Brevo's free plan has a limit of 300 mails per day and the codes also
+come out of the same quota; if the quota runs out, registration verification and password reset
+are among the things that stop. So as the user count grows, this feature first forces the
+quota, and then a move to a paid plan. Sending only when the IP changes (a `last_login_ip`
+column) would reduce this considerably; the user preferred to receive a notification on every
+sign-in.
 
-### Mail gönderimi
+### Sending mail
 
-Mail, isteğin akışı **dışında** gönderilir (FastAPI `BackgroundTasks`) ve Brevo'dan dönen
-hata yutulur, yalnızca loglanır. Bunun sebebi "hep aynı cevabı dön" anti-hedefi: gönderim
-hatasını cevaba yansıtmak, hangi adreslerin kayıtlı olduğunu ve Brevo'nun o adrese ne
-dediğini sızdırır. `register` de gönderim başarısız olsa bile 201 döner — hesap açılmıştır,
-tekrar denemek 409 verirdi; kullanıcının yolu "tekrar kod gönder"dir. (Benim kararım.)
+Mail is sent **outside** the request flow (FastAPI `BackgroundTasks`) and errors returned from
+Brevo are swallowed and only logged. The reason is the "always return the same response"
+anti-goal: reflecting the send error in the response would leak which addresses are registered
+and what Brevo said about that address. `register` also returns 201 even if sending fails — the
+account has been opened, retrying would give 409; the user's path is "resend code".
+(My decision.)
 
-Ön koşul (kodla ilgisi yok, ama bu iş onsuz çalışmaz): gönderen adresin Brevo'da doğrulanmış
-olması gerekiyor. Doğrulanmamış bir adresten gönderim Brevo tarafından reddedilir.
+Prerequisite (unrelated to the code, but this work does not function without it): the sender
+address must be verified in Brevo. Sending from an unverified address is rejected by Brevo.
 
-### Yapılandırma
+### Configuration
 
-Yeni ayarlar (`app/config.py`), hepsi varsayılanlı — aksi halde `Settings()` mevcut
-ortamlarda ve testlerde patlar:
+New settings (`app/config.py`), all with defaults — otherwise `Settings()` blows up in existing
+environments and tests:
 
 - `brevo_api_key: str = ""`
 - `mail_from_email: str = "noreply@nova-ai.app"`
 - `mail_from_name: str = "Nova AI"`
 
-`environment == "development"` iken, anahtar boşsa kod konsola basılır ve mail gönderilmez.
-Üretimde anahtar boşsa uygulama **açılışta yüksek sesle** başarısız olur (`main.py`
-`lifespan`) — sessizce mail göndermeyen bir üretim ortamı, bu işin tamamını işlevsiz kılar.
-Bu kontrol kapalı tarafa düşer: `environment` değeri tam olarak `development` değilse
-(yazım hatası, boş değer, `prod`, `staging` — hepsi) anahtar zorunludur. (Benim kararım.)
-Geliştirmede kodun konsola basılması, "kodlar loglanmaz" kuralının bilinçli istisnasıdır.
+While `environment == "development"`, if the key is empty the code is printed to the console
+and no mail is sent. In production, if the key is empty the application fails **loudly at
+startup** (`main.py` `lifespan`) — a production environment that silently sends no mail
+renders this entire work useless. This check fails closed: if the `environment` value is not
+exactly `development` (a typo, an empty value, `prod`, `staging` — all of them), the key is
+required. (My decision.) Printing the code to the console in development is a deliberate
+exception to the "codes are not logged" rule.
 
 ### Frontend
 
-- `lib/api.ts`: 403 dalı artık **durum koduna değil** `response.data.error === "ACCOUNT_BLOCKED"`
-  değerine bakar; `normalizeError` için de aynısı. (Yan fayda: `chat_service.py`'deki iki
-  `ForbiddenError` — başkasının sohbetine erişim — bugün yanlışlıkla askıya alma ekranını
-  açıyor, bu düzeltme onu da kapatır.)
-- `types/api.ts`: `ApiErrorShape`'e `error` alanı eklenir — ekranlar `EMAIL_NOT_VERIFIED` ile
-  `INVALID_CODE`'u ayırt edebilsin diye. (Benim kararım.)
-- 403 kontrolü yalnızca interceptor'da değil, `refreshAccessToken` içinde ve `init()`
-  içindeki açılış kontrolünde de aynı şekilde `error` değerine bakacak şekilde düzeltilir —
-  üçü de bugün durum koduna bakıyor. (Benim kararım.)
-- `AUTH_ENDPOINTS` listesine yeni kimlik doğrulamasız uç noktalar eklenir.
-- `RegisterPage`: başarıda `/login` yerine doğrulama ekranına gider, e-postayı taşıyarak.
-- `LoginPage`: `EMAIL_NOT_VERIFIED` hatasında doğrulama ekranına yönlendirir.
-- Yeni ekran `/verify`: 8 hane girişi, "tekrar gönder" (60 sn geri sayımlı).
-- Yeni ekran `/forgot-password`: adres → kod + yeni şifre, iki adım tek sayfada.
-- Yeni ekran `/login/2fa`: giriş `twofa_required` dönerse buraya gidilir, e-posta taşınır.
-- `SettingsPage`: şifre değiştirme bölümü (kod iste → mevcut şifre + kod + yeni şifre),
-  e-posta değiştirme bölümü (yeni adres + mevcut şifre → yeni adrese gelen kod), 2FA
-  açma/kapama anahtarı (mevcut şifre ister) ve hesap silme akışına 2FA açıkken kod alanı.
-- `store/useAppStore.ts`: her akış için eylemler; şifre değişiminde dönen yeni token çifti
-  `tokenStorage.set` ile yazılır.
+- `lib/api.ts`: the 403 branch now looks **not at the status code** but at the value
+  `response.data.error === "ACCOUNT_BLOCKED"`; the same applies to `normalizeError`. (Side
+  benefit: the two `ForbiddenError`s in `chat_service.py` — access to someone else's chat —
+  mistakenly open the suspension screen today; this fix closes that too.)
+- `types/api.ts`: an `error` field is added to `ApiErrorShape` — so that screens can tell
+  `EMAIL_NOT_VERIFIED` apart from `INVALID_CODE`. (My decision.)
+- The 403 check is fixed not only in the interceptor, but also in `refreshAccessToken` and in
+  the startup check inside `init()`, to look at the `error` value in the same way — all three
+  look at the status code today. (My decision.)
+- The new unauthenticated endpoints are added to the `AUTH_ENDPOINTS` list.
+- `RegisterPage`: on success goes to the verification screen instead of `/login`, carrying the
+  email.
+- `LoginPage`: redirects to the verification screen on an `EMAIL_NOT_VERIFIED` error.
+- New screen `/verify`: 8-digit input, "resend" (with a 60 s countdown).
+- New screen `/forgot-password`: address → code + new password, two steps on one page.
+- New screen `/login/2fa`: if login returns `twofa_required`, the user goes here, with the
+  email carried over.
+- `SettingsPage`: password change section (request code → current password + code + new
+  password), email change section (new address + current password → code sent to the new
+  address), 2FA on/off toggle (requires the current password) and a code field in the account
+  deletion flow when 2FA is on.
+- `store/useAppStore.ts`: actions for each flow; the new token pair returned on password change
+  is written with `tokenStorage.set`.
 
-### Testler
+### Tests
 
-- Mevcut testlerin çoğu kayıt olup hemen giriş yapıyor; hepsi kırılacak. `tests/conftest.py`
-  içindeki mevcut `set_user_field` yardımcısı kullanılarak kayıt sonrası kullanıcılar
-  doğrulanmış işaretlenir (ya da kayıt yardımcısı bunu kendiliğinden yapar).
-- Mail gönderici, FastAPI bağımlılığı olarak enjekte edilir; testler sahte bir göndericiyle
-  kodu yakalar. Testler gerçek HTTP isteği atmaz.
-- Testlerdeki sahte Redis'in TTL'i desteklemesi gerekiyor (süresi dolmuş kod testi için).
-- Bildirim testleri: başarılı girişte bildirim maili gittiği ve içinde test isteğinin IP'si
-  geçtiği, `refresh`'te gitmediği, 2FA açıkken yalnızca `verify-2fa` sonrası gittiği,
-  şifre değişiminde ve sıfırlamada gittiği — hepsi sahte göndericiden doğrulanır.
-- Yeni testler (2FA ve e-posta): 2FA açıkken girişin token vermemesi ve `twofa_required`
-  dönmesi, `verify-2fa`'nın token vermesi, 2FA kapalıyken akışın değişmemesi, 2FA açıkken
-  kodsuz hesap silme denemesinin reddi, e-posta değiştirmede yanlış şifre, başkasına ait
-  adres (409), kod sonrası adresin gerçekten değişmesi ve eski adrese bilgilendirme
-  gittiğinin sahte göndericiden doğrulanması.
-- Yeni testler: doğrulanmamış giriş reddi, kod doğrulama, süresi dolmuş/yanlış kod, deneme
-  limiti, amaçlar arası kod kullanılamaması, şifre sıfırlama sonrası eski token'ın reddi,
-  oturum içi değiştirmede yanlış mevcut şifre, var olmayan adrese kod isteme → 204.
+- Most existing tests register and immediately sign in; all of them will break. Using the
+  existing `set_user_field` helper in `tests/conftest.py`, users are marked as verified after
+  registration (or the registration helper does this on its own).
+- The mail sender is injected as a FastAPI dependency; tests capture the code with a fake
+  sender. Tests make no real HTTP requests.
+- The fake Redis in the tests needs to support TTL (for the expired code test).
+- Notification tests: that a notification mail is sent on successful sign-in and contains the
+  test request's IP, that it is not sent on `refresh`, that with 2FA on it is sent only after
+  `verify-2fa`, that it is sent on password change and reset — all verified from the fake
+  sender.
+- New tests (2FA and email): with 2FA on, sign-in not issuing a token and returning
+  `twofa_required`, `verify-2fa` issuing a token, the flow being unchanged with 2FA off,
+  rejection of an account deletion attempt without a code with 2FA on, wrong password on email
+  change, an address belonging to someone else (409), the address actually changing after the
+  code, and verification from the fake sender that a notification was sent to the old address.
+- New tests: rejection of unverified sign-in, code verification, expired/wrong code, attempt
+  limit, codes not usable across purposes, rejection of the old token after password reset,
+  wrong current password on in-session change, requesting a code for a nonexistent address → 204.
 
-### Yayın sırası
+### Release order
 
-Frontend, backend'den **önce** yayınlanır. Tersi sırada, yeni 403 `EMAIL_NOT_VERIFIED`
-cevabını henüz tanımayan eski frontend onu "hesabınız askıya alındı" ekranı olarak gösterir
-ve yayın penceresi boyunca yeni kayıt olan herkes o ekranı görür. (Benim kararım.)
+The frontend is released **before** the backend. In the reverse order, the old frontend, which
+does not yet recognize the new 403 `EMAIL_NOT_VERIFIED` response, shows it as the "your account
+has been suspended" screen, and everyone who signs up during the release window sees that
+screen. (My decision.)
 
-Migration'daki üç kolon da `server_default` ile gelir (`is_verified` → `true`,
-`is_twofa_active` → `false`, `password_changed_at` → yok/`NULL`), böylece eski ve yeni kod
-aynı anda ayakta olabilir.
+All three columns in the migration come with a `server_default` (`is_verified` → `true`,
+`is_twofa_active` → `false`, `password_changed_at` → none/`NULL`), so the old and the new code
+can be up at the same time.
 
-## Oluşturucuya bırakılanlar
+## Left to the implementer
 
-- Dosya/modül yerleşimi ve isimleri (mevcut `services/`, `repositories/`, `schemas/`,
-  `api/` yapısına uyacak şekilde).
-- Mailin metni ve HTML'i.
-- Doğrulama/sıfırlama ekranlarının görsel düzeni (mevcut `LoginPage`/`RegisterPage`
-  desenlerini izler).
-- Tek bir migration mı birkaç mı (`is_verified`, `is_twofa_active` ve `password_changed_at`
-  aynı dosyada olabilir).
+- File/module layout and names (to fit the existing `services/`, `repositories/`, `schemas/`,
+  `api/` structure).
+- The mail text and HTML.
+- The visual layout of the verification/reset screens (follows the existing
+  `LoginPage`/`RegisterPage` patterns).
+- One migration or several (`is_verified`, `is_twofa_active` and `password_changed_at` can be
+  in the same file).
