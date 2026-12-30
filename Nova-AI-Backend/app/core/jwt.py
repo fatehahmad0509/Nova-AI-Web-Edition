@@ -49,6 +49,15 @@ def create_refresh_token(user_id: str) -> str:
     )
 
 
+def issued_before(payload: dict[str, Any], changed_at: datetime | None) -> bool:
+    """True if the token was issued before `changed_at` (NULL = never changed)."""
+    if changed_at is None:
+        return False
+    if changed_at.tzinfo is None:  # SQLite drops tzinfo; values are stored as UTC
+        changed_at = changed_at.replace(tzinfo=timezone.utc)
+    return int(payload.get("iat", 0)) < int(changed_at.timestamp())
+
+
 def decode_token(token: str, expected_type: TokenType) -> dict[str, Any]:
     """Decode and validate a JWT, ensuring it matches the expected type.
 

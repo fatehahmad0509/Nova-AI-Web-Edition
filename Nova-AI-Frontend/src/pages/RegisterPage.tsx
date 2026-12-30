@@ -35,7 +35,7 @@ export default function RegisterPage() {
     try {
       await register(email, password);
       setSuccess(true);
-      setTimeout(() => navigate("/login"), 1200);
+      setTimeout(() => navigate("/verify", { state: { email, fromRegister: true } }), 1200);
     } catch (err) {
       const apiErr = err as ApiErrorShape;
       setFormError(apiErr.message);
@@ -62,7 +62,7 @@ export default function RegisterPage() {
           <div className="flex flex-col items-center gap-3 rounded-xl border border-success/30 bg-success/10 px-4 py-8 text-center">
             <CheckCircle2 className="h-8 w-8 text-success" />
             <p className="text-sm text-text-body">
-              Your account has been created! Redirecting to login...
+              Your account has been created! Check your email for a verification code...
             </p>
           </div>
         ) : (

@@ -14,3 +14,8 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# Working documents, not published
+/PLAN.md
+/PROMPT.md
+/docs/superpowers/

@@ -19,30 +19,30 @@ async def test_update_details_persists_and_is_returned(client, unique_email):
 
     update = await client.put(
         "/users/me/details",
-        json={"details": "Adım Ahmet, 28 yaşındayım, İstanbul'da yaşıyorum."},
+        json={"details": "My name is Ahmet, I'm 28 and I live in İstanbul."},
         headers=headers,
     )
     assert update.status_code == 200
-    assert update.json()["details"] == "Adım Ahmet, 28 yaşındayım, İstanbul'da yaşıyorum."
+    assert update.json()["details"] == "My name is Ahmet, I'm 28 and I live in İstanbul."
 
     me = await client.get("/users/me", headers=headers)
-    assert me.json()["details"] == "Adım Ahmet, 28 yaşındayım, İstanbul'da yaşıyorum."
+    assert me.json()["details"] == "My name is Ahmet, I'm 28 and I live in İstanbul."
 
 
 async def test_details_are_sent_to_nova_on_chat(client, unique_email):
     headers = await _auth_headers(client, unique_email)
-    await client.put("/users/me/details", json={"details": "Benim adım Ahmet."}, headers=headers)
+    await client.put("/users/me/details", json={"details": "My name is Ahmet."}, headers=headers)
 
     response = await client.post(
-        "/chat", json={"conversation_id": None, "message": "Merhaba"}, headers=headers
+        "/chat", json={"conversation_id": None, "message": "Hello"}, headers=headers
     )
     assert response.status_code == 200
-    assert "[knows: Benim adım Ahmet.]" in response.json()["assistant_message"]["content"]
+    assert "[knows: My name is Ahmet.]" in response.json()["assistant_message"]["content"]
 
 
 async def test_clearing_details_with_empty_string(client, unique_email):
     headers = await _auth_headers(client, unique_email)
-    await client.put("/users/me/details", json={"details": "Bir bilgi"}, headers=headers)
+    await client.put("/users/me/details", json={"details": "Some info"}, headers=headers)
 
     clear = await client.put("/users/me/details", json={"details": ""}, headers=headers)
     assert clear.status_code == 200

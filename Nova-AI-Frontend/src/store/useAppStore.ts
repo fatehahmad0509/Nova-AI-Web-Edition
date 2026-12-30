@@ -5,7 +5,9 @@ import type {
   ChatResponse,
   ConversationDetailRead,
   ConversationRead,
+  LoginResponse,
   MessageRead,
+  TokenResponse,
   UsageRead,
   UserRead,
 } from "../types/api";
@@ -51,15 +53,27 @@ interface AppState {
 
   // Actions
   init: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves true when 2FA is required (no session yet), false when signed in. */
+  login: (email: string, password: string) => Promise<boolean>;
+  verifyTwoFactor: (email: string, code: string) => Promise<void>;
+  startSession: (accessToken: string, refreshToken: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  verifyEmail: (email: string, code: string) => Promise<void>;
+  resendVerification: (email: string) => Promise<void>;
+  forgotPassword: (email: string) => Promise<void>;
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   fetchConversations: () => Promise<void>;
   fetchConversation: (id: string) => Promise<void>;
   sendMessage: (args: SendMessageArgs) => Promise<string>;
   deleteConversation: (id: string) => Promise<void>;
   updateProfileDetails: (details: string) => Promise<void>;
-  deleteAccount: (password: string) => Promise<void>;
+  deleteAccount: (password: string, code?: string) => Promise<void>;
+  requestAccountCode: (purpose: "password" | "delete") => Promise<void>;
+  changePassword: (currentPassword: string, code: string, newPassword: string) => Promise<void>;
+  requestEmailChange: (newEmail: string, currentPassword: string) => Promise<void>;
+  confirmEmailChange: (code: string) => Promise<void>;
+  setTwoFactor: (enabled: boolean, currentPassword: string) => Promise<void>;
   fetchUsage: () => Promise<void>;
   clearCurrentConversation: () => void;
   setSidebarOpen: (open: boolean) => void;
@@ -67,6 +81,9 @@ interface AppState {
   setAccountSuspended: (suspended: boolean) => void;
   clearSendError: () => void;
 }
+
+/** Latest-request-wins guard for fetchConversation; bumped by every fetch and by clearCurrentConversation. */
+let conversationRequestId = 0;
 
 export const useAppStore = create<AppState>((set, get) => ({
   user: null,
@@ -111,7 +128,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const normalized = userResult.reason as ApiErrorShape;
       // A blocked account keeps its tokens — the response interceptor already
       // triggers the suspension screen for a 403, so don't sign the user out here.
-      if (normalized?.status === 403) {
+      if (normalized?.error === "ACCOUNT_BLOCKED") {
         set({ isAuthReady: true });
         return;
       }
@@ -128,8 +145,32 @@ export const useAppStore = create<AppState>((set, get) => ({
   login: async (email, password) => {
     set({ authError: null });
     try {
-      const { data } = await api.post("/auth/login", { email, password });
-      tokenStorage.set(data.access_token, data.refresh_token);
+      const { data } = await api.post<LoginResponse>("/auth/login", { email, password });
+      // 2FA on: no tokens yet, the code screen finishes the sign-in.
+      if (data.twofa_required) return true;
+      if (!data.access_token || !data.refresh_token) throw new Error("Login response had no tokens.");
+      await get().startSession(data.access_token, data.refresh_token);
+      return false;
+    } catch (err) {
+      const normalized = err as ApiErrorShape;
+      set({ authError: normalized.message });
+      throw normalized;
+    }
+  },
+
+  verifyTwoFactor: async (email, code) => {
+    try {
+      const { data } = await api.post<TokenResponse>("/auth/verify-2fa", { email, code });
+      await get().startSession(data.access_token, data.refresh_token);
+    } catch (err) {
+      throw err as ApiErrorShape;
+    }
+  },
+
+  // Writes tokens and loads the user + conversations (shared by login and 2FA).
+  startSession: async (accessToken, refreshToken) => {
+    try {
+      tokenStorage.set(accessToken, refreshToken);
 
       // Same parallelization as init(): fetch the profile and the
       // conversation list together so the sidebar is already populated by
@@ -171,6 +212,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  verifyEmail: async (email, code) => {
+    await api.post("/auth/verify-email", { email, code });
+  },
+
+  resendVerification: async (email) => {
+    await api.post("/auth/resend-verification", { email });
+  },
+
+  forgotPassword: async (email) => {
+    await api.post("/auth/forgot-password", { email });
+  },
+
+  resetPassword: async (email, code, newPassword) => {
+    await api.post("/auth/reset-password", { email, code, new_password: newPassword });
+  },
+
   logout: async () => {
     const refresh_token = tokenStorage.getRefresh();
     try {
@@ -201,18 +258,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   fetchConversation: async (id: string) => {
+    const token = ++conversationRequestId;
     set({ isLoadingConversation: true, currentConversation: null, conversationError: null });
     try {
       const { data } = await api.get<ConversationDetailRead>(`/chat/conversations/${id}`);
+      if (token !== conversationRequestId) return;
       set({ currentConversation: data });
     } catch (err) {
+      if (token !== conversationRequestId) return;
       const normalized = err as ApiErrorShape;
       set({
         conversationError:
           normalized?.message || "Failed to load conversation. Please try again.",
       });
     } finally {
-      set({ isLoadingConversation: false });
+      if (token === conversationRequestId) set({ isLoadingConversation: false });
     }
   },
 
@@ -315,10 +375,44 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ user: data });
   },
 
-  deleteAccount: async (password: string) => {
-    await api.delete("/users/me", { data: { password } });
+  deleteAccount: async (password: string, code?: string) => {
+    await api.delete("/users/me", { data: { password, code: code || undefined } });
     tokenStorage.clear();
     set({ user: null, conversations: [], currentConversation: null });
+  },
+
+  requestAccountCode: async (purpose) => {
+    await api.post("/users/me/code", { purpose });
+  },
+
+  // The server invalidates the old tokens; the new pair keeps this session alive.
+  changePassword: async (currentPassword, code, newPassword) => {
+    const { data } = await api.put<TokenResponse>("/users/me/password", {
+      current_password: currentPassword,
+      code,
+      new_password: newPassword,
+    });
+    tokenStorage.set(data.access_token, data.refresh_token);
+  },
+
+  requestEmailChange: async (newEmail, currentPassword) => {
+    await api.post("/users/me/email/request-code", {
+      new_email: newEmail,
+      current_password: currentPassword,
+    });
+  },
+
+  confirmEmailChange: async (code) => {
+    const { data } = await api.put<UserRead>("/users/me/email", { code });
+    set({ user: data });
+  },
+
+  setTwoFactor: async (enabled, currentPassword) => {
+    const { data } = await api.put<UserRead>("/users/me/2fa", {
+      enabled,
+      current_password: currentPassword,
+    });
+    set({ user: data });
   },
 
   fetchUsage: async () => {
@@ -331,7 +425,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  clearCurrentConversation: () => set({ currentConversation: null, conversationError: null }),
+  clearCurrentConversation: () => {
+    conversationRequestId++; // invalidate any in-flight fetchConversation
+    set({ currentConversation: null, conversationError: null, isLoadingConversation: false });
+  },
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   setTheme: (theme) => {
     localStorage.setItem("nova_theme", theme);

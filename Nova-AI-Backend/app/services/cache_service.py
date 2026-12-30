@@ -23,8 +23,18 @@ CACHE_TTL_SECONDS = 4 * 24 * 60 * 60  # 4 days
 _pool: ConnectionPool = ConnectionPool.from_url(settings.redis_url, decode_responses=True)
 
 
+def _safe_key(key: str) -> str:
+    """Keys can embed an e-mail address: log only the first two segments."""
+    return ":".join(key.split(":")[:2])
+
+
 def user_conversations_key(user_id: str) -> str:
     return f"user:{user_id}:conversations"
+
+
+def login_quota_keys(email: str) -> tuple[str, str]:
+    """Per-minute and per-hour 2FA login-mail counters for an account (lowercase DB address)."""
+    return f"auth:quota:login:{email}", f"auth:quota:login:1h:{email}"
 
 
 def conversation_messages_key(conversation_id: str) -> str:
@@ -40,30 +50,32 @@ class CacheService:
     async def get_json(self, key: str) -> Any | None:
         try:
             raw = await self._redis.get(key)
-        except Exception:
-            logger.warning("Redis GET failed for key=%s", key, exc_info=True)
+        except Exception as exc:
+            logger.warning("Redis GET failed for key=%s (%s)", _safe_key(key), type(exc).__name__)
             return None
         if raw is None:
             return None
         try:
             return json.loads(raw)
         except json.JSONDecodeError:
-            logger.warning("Corrupt cache value for key=%s; ignoring", key)
+            logger.warning("Corrupt cache value for key=%s; ignoring", _safe_key(key))
             return None
 
     async def set_json(self, key: str, value: Any, ttl_seconds: int = CACHE_TTL_SECONDS) -> None:
         try:
             await self._redis.set(key, json.dumps(value, default=str), ex=ttl_seconds)
-        except Exception:
-            logger.warning("Redis SET failed for key=%s", key, exc_info=True)
+        except Exception as exc:
+            logger.warning("Redis SET failed for key=%s (%s)", _safe_key(key), type(exc).__name__)
 
-    async def delete(self, *keys: str) -> None:
+    async def delete(self, *keys: str) -> int:
+        """Delete keys; returns how many existed (0 on error). DEL is atomic, so only one caller sees 1."""
         if not keys:
-            return
+            return 0
         try:
-            await self._redis.delete(*keys)
-        except Exception:
-            logger.warning("Redis DELETE failed for keys=%s", keys, exc_info=True)
+            return int(await self._redis.delete(*keys))
+        except Exception as exc:
+            logger.warning("Redis DELETE failed for keys=%s (%s)", [_safe_key(k) for k in keys], type(exc).__name__)
+            return 0
 
     async def increment_with_expiry(self, key: str, window_seconds: int) -> int:
         """Atomically increment a counter, setting its TTL on first increment.
@@ -76,8 +88,8 @@ class CacheService:
             pipe.expire(key, window_seconds, nx=True)
             results = await pipe.execute()
             return int(results[0])
-        except Exception:
-            logger.warning("Redis rate-limit counter failed for key=%s; failing open", key, exc_info=True)
+        except Exception as exc:
+            logger.warning("Redis rate-limit counter failed for key=%s; failing open (%s)", _safe_key(key), type(exc).__name__)
             # Fail open: if Redis is unavailable, do not block traffic.
             return 0
 

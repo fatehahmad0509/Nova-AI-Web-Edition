@@ -1,5 +1,6 @@
 """Data access layer for the User model."""
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -45,6 +46,48 @@ class UserRepository:
         user.details = details or None
         self._db.add(user)
         await self._db.commit()
+        await self._db.refresh(user)
+        return user
+
+    async def set_verified(self, user: User) -> User:
+        user.is_verified = True
+        self._db.add(user)
+        await self._db.commit()
+        await self._db.refresh(user)
+        return user
+
+    async def refresh(self, user: User) -> User:
+        """Reload the row so a long-running step (bcrypt) cannot leave stale credentials."""
+        await self._db.refresh(user)
+        return user
+
+    async def update_password(self, user: User, password_hash: str, mark_verified: bool = False) -> User:
+        user.password_hash = password_hash
+        if mark_verified:
+            user.is_verified = True
+        # App clock, whole seconds: JWT `iat` is whole seconds too (see issued_before).
+        user.password_changed_at = datetime.now(timezone.utc).replace(microsecond=0)
+        self._db.add(user)
+        await self._db.commit()
+        await self._db.refresh(user)
+        return user
+
+    async def set_twofa(self, user: User, enabled: bool) -> User:
+        user.is_twofa_active = enabled
+        self._db.add(user)
+        await self._db.commit()
+        await self._db.refresh(user)
+        return user
+
+    async def update_email(self, user: User, new_email: str) -> User:
+        user.email = new_email.lower()
+        self._db.add(user)
+        try:
+            await self._db.commit()
+        except IntegrityError as exc:
+            # Another account took the address between the pre-check and now.
+            await self._db.rollback()
+            raise ConflictError("An account with this email already exists") from exc
         await self._db.refresh(user)
         return user
 

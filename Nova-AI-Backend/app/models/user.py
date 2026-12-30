@@ -24,6 +24,12 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # Python default False (new signups start unverified) but server default true
+    # (rows that existed before the migration must not be locked out). Intentional.
+    is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("true"))
+    is_twofa_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # NULL = password never changed; used to invalidate older tokens.
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     plan: Mapped[str] = mapped_column(
         String(20), nullable=False, default=DEFAULT_PLAN, server_default=DEFAULT_PLAN
     )

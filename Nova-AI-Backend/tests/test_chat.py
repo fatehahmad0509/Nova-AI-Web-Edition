@@ -1,6 +1,8 @@
 """Tests for the chat and conversation endpoints."""
 import pytest
 
+from tests.conftest import register_verified
+
 pytestmark = pytest.mark.asyncio
 
 # A valid 1x1 transparent PNG, used to test image (vision) input end-to-end.
@@ -11,7 +13,7 @@ _TINY_PNG_BASE64 = (
 
 
 async def _auth_headers(client, unique_email, password="SuperSecret123"):
-    await client.post("/auth/register", json={"email": unique_email, "password": password})
+    await register_verified(client, unique_email, password)
     login = await client.post("/auth/login", json={"email": unique_email, "password": password})
 
     token = login.json()["access_token"]

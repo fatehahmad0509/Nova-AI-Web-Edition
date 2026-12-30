@@ -59,6 +59,22 @@ class AccountBlockedError(AppError):
         super().__init__(message, status.HTTP_403_FORBIDDEN, "ACCOUNT_BLOCKED")
 
 
+class EmailNotVerifiedError(AppError):
+    def __init__(self, message: str = "Please verify your email address first."):
+        super().__init__(message, status.HTTP_403_FORBIDDEN, "EMAIL_NOT_VERIFIED")
+
+
+# Never 401: the frontend treats 401 as "session expired" and tries a silent refresh.
+class InvalidCodeError(AppError):
+    def __init__(self, message: str = "The code is invalid or has expired."):
+        super().__init__(message, status.HTTP_400_BAD_REQUEST, "INVALID_CODE")
+
+
+class InvalidPasswordError(AppError):
+    def __init__(self, message: str = "The current password is incorrect."):
+        super().__init__(message, status.HTTP_400_BAD_REQUEST, "INVALID_PASSWORD")
+
+
 class InvalidImageError(AppError):
     def __init__(self, message: str = "The provided image is invalid."):
         super().__init__(message, status.HTTP_400_BAD_REQUEST, "invalid_image")

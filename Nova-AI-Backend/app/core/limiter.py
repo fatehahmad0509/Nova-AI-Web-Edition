@@ -19,7 +19,7 @@ from app.services.cache_service import CacheService, get_cache_service
 _TRUSTED_CLIENT_IP_HEADER = "cf-connecting-ip"
 
 
-def _client_ip(request: Request) -> str:
+def client_ip(request: Request) -> str:
     """The client address to rate-limit by.
 
     X-Forwarded-For is deliberately NOT used. Its real shape on this
@@ -76,7 +76,7 @@ def rate_limit(scope: str, limit: int, window_seconds: int, by: str = "ip") -> C
         request: Request,
         cache: CacheService = Depends(get_cache_service),
     ) -> None:
-        key = f"ratelimit:{scope}:{_client_ip(request)}"
+        key = f"ratelimit:{scope}:{client_ip(request)}"
         await _enforce(cache, key, limit, window_seconds, scope)
 
     return dependency_by_ip
