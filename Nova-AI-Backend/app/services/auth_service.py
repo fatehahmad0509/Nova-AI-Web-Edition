@@ -1,13 +1,25 @@
 """Business logic for registration, login, token refresh, and logout."""
 from datetime import datetime, timezone
 
-from app.core.exceptions import AccountBlockedError, ConflictError, UnauthorizedError
-from app.core.jwt import TokenError, TokenType, create_access_token, create_refresh_token, decode_token
+from fastapi import BackgroundTasks, Request
+
+from app.core.exceptions import (
+    AccountBlockedError,
+    ConflictError,
+    EmailNotVerifiedError,
+    InvalidCodeError,
+    RateLimitError,
+    UnauthorizedError,
+)
+from app.core.limiter import client_ip
+from app.core.jwt import TokenError, TokenType, create_access_token, create_refresh_token, decode_token, issued_before
 from app.core.logging import get_logger
 from app.core.security import hash_password, verify_password
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
-from app.services.cache_service import CacheService
+from app.services.cache_service import CacheService, login_quota_keys
+from app.services.mail_service import MailService
+from app.services.verification_code_service import CodePurpose, VerificationCodeService
 
 logger = get_logger(__name__)
 
@@ -21,34 +33,144 @@ class AuthService:
         self,
         user_repo: UserRepository,
         cache: CacheService,
+        codes: VerificationCodeService,
+        mail: MailService,
     ):
         self._user_repo = user_repo
         self._cache = cache
+        self._codes = codes
+        self._mail = mail
 
-    async def register(self, email: str, password: str) -> User:
-        """Create a new user account."""
+    async def register(self, email: str, password: str, background: BackgroundTasks) -> User:
+        """Create an unverified account and mail its verification code."""
         existing = await self._user_repo.get_by_email(email)
         if existing is not None:
             raise ConflictError("An account with this email already exists")
 
+        await self._codes.enforce_email_quota(email)
         password_hash = await hash_password(password)
-        return await self._user_repo.create(email=email, password_hash=password_hash)
+        user = await self._user_repo.create(email=email, password_hash=password_hash)
+        self._send_verification_code(user, background)
+        return user
 
-    async def login(self, email: str, password: str) -> tuple[str, str]:
-        """Validate credentials and issue an access + refresh token pair."""
+    async def resend_verification(self, email: str, background: BackgroundTasks) -> None:
+        """Always succeeds for the caller; mails only if an unverified account exists."""
+        await self._codes.enforce_email_quota(email)
         user = await self._user_repo.get_by_email(email)
+        if user is not None and not user.is_verified:
+            self._send_verification_code(user, background)
+
+    async def verify_email(self, email: str, code: str) -> None:
+        user = await self._user_repo.get_by_email(email)
+        if user is None or user.is_verified:
+            # Same answer as a wrong code so registered addresses are not revealed.
+            raise InvalidCodeError()
+        await self._codes.verify(str(user.id), CodePurpose.VERIFY, code)
+        await self._user_repo.set_verified(user)
+
+    async def forgot_password(self, email: str, background: BackgroundTasks) -> None:
+        """Always succeeds for the caller; mails only if the account exists."""
+        await self._codes.enforce_email_quota(email)
+        user = await self._user_repo.get_by_email(email)
+        if user is not None:
+            background.add_task(self._issue_and_send, str(user.id), user.email, CodePurpose.RESET)
+
+    async def reset_password(
+        self, email: str, code: str, new_password: str, background: BackgroundTasks
+    ) -> None:
+        user = await self._user_repo.get_by_email(email)
+        if user is None:
+            # Same answer as a wrong code so registered addresses are not revealed.
+            raise InvalidCodeError()
+        await self._codes.verify(str(user.id), CodePurpose.RESET, code)
+        # Mailbox access was just proven, so an unverified account becomes verified
+        # (same commit as the password, so a failure cannot leave half the change).
+        await self._user_repo.update_password(user, await hash_password(new_password), mark_verified=True)
+        await self._codes.revoke_all(str(user.id))  # e.g. a LOGIN code issued with the old password
+        await self._cache.delete(*login_quota_keys(user.email))  # a password change lifts a login-code lockout
+        background.add_task(self._mail.send_password_changed, user.email)
+
+    def _send_verification_code(self, user: User, background: BackgroundTasks) -> None:
+        # Issue + mail in one background task so the response time does not depend on
+        # whether an account exists.
+        background.add_task(self._issue_and_send, str(user.id), user.email, CodePurpose.VERIFY)
+
+    async def _issue_and_send(self, user_id: str, email: str, purpose: CodePurpose) -> None:
+        # A failed code write must not break the request (the user can request a new code).
+        try:
+            code = await self._codes.issue(user_id, purpose)
+        except RuntimeError:
+            logger.error("Could not issue verification code for an account")
+            return
+        await self._mail.send_code(email, purpose, code)
+
+    async def login(
+        self, email: str, password: str, background: BackgroundTasks, request: Request
+    ) -> tuple[str, str] | None:
+        """Validate credentials; return a token pair, or None when a 2FA code was mailed instead."""
+        user = await self._user_repo.get_by_email(email)
+        before = user and (user.password_hash, user.password_changed_at)
         if user is None or not await verify_password(password, user.password_hash):
             logger.warning("Authentication failure for a login attempt")
+            raise UnauthorizedError("Invalid email or password")
+
+        # bcrypt runs for a while; a reset/password change may have committed meanwhile,
+        # in which case the password we just checked is no longer valid.
+        await self._user_repo.refresh(user)
+        if (user.password_hash, user.password_changed_at) != before:
+            logger.warning("Credentials changed during login")
             raise UnauthorizedError("Invalid email or password")
 
         # Checked after the password so this endpoint never reveals that an
         # address belongs to a blocked account to someone guessing emails.
         if user.is_blocked:
             raise AccountBlockedError()
+        if not user.is_verified:
+            raise EmailNotVerifiedError()
 
-        access_token = create_access_token(str(user.id))
-        refresh_token = create_refresh_token(str(user.id))
-        return access_token, refresh_token
+        # 2FA branch only after password, race, blocked and verified checks.
+        if user.is_twofa_active:
+            # Own bucket: the shared one would let a stranger lock this user out. Over the
+            # limit no new mail is sent, but only while a pending code is still valid
+            # (it may have been used, wiped by failed attempts or revoked).
+            # A second, hourly bucket (5 mails/h) caps Brevo volume and the code-guess budget
+            # per account; it only counts logins that would actually send a mail.
+            minute_key, hour_key = login_quota_keys(user.email)
+            within_quota = await self._cache.increment_with_expiry(minute_key, 60) <= 1
+            has_pending = await self._codes.has_pending(str(user.id), CodePurpose.LOGIN)
+            if within_quota or not has_pending:
+                if await self._cache.increment_with_expiry(hour_key, 3600) <= 5:
+                    background.add_task(self._issue_and_send, str(user.id), user.email, CodePurpose.LOGIN)
+                elif not has_pending:
+                    # No mail and no valid code: a silent 200 would leave the owner waiting for nothing.
+                    # The password is already verified, so this does not reveal the account to a stranger.
+                    raise RateLimitError("Too many login codes requested, try again later")
+            return None
+
+        self._notify_login(user, request, background)
+        return create_access_token(str(user.id)), create_refresh_token(str(user.id))
+
+    async def verify_2fa(
+        self, email: str, code: str, background: BackgroundTasks, request: Request
+    ) -> tuple[str, str]:
+        user = await self._user_repo.get_by_email(email)
+        if user is None:
+            # Same answer as a wrong code so registered addresses are not revealed.
+            raise InvalidCodeError()
+        await self._codes.verify(str(user.id), CodePurpose.LOGIN, code)
+        # The account may have been blocked after the password step; the code proves
+        # mailbox access, so revealing the state to its holder is fine.
+        if user.is_blocked:
+            raise AccountBlockedError()
+        if not user.is_verified:
+            raise EmailNotVerifiedError()
+        self._notify_login(user, request, background)
+        return create_access_token(str(user.id)), create_refresh_token(str(user.id))
+
+    def _notify_login(self, user: User, request: Request, background: BackgroundTasks) -> None:
+        background.add_task(
+            self._mail.send_login_notice, user.email, client_ip(request), datetime.now(timezone.utc)
+        )
 
     async def refresh(self, refresh_token: str) -> str:
         try:
@@ -67,6 +189,9 @@ class AuthService:
 
         if user.is_blocked:
             raise AccountBlockedError()
+
+        if issued_before(payload, user.password_changed_at):
+            raise UnauthorizedError("Session ended by a password change")
 
         return create_access_token(str(user.id))
 

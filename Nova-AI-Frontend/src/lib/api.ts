@@ -52,7 +52,24 @@ export const registerAccountSuspendedHandler = (cb: () => void) => {
   onAccountSuspended = cb;
 };
 
-const AUTH_ENDPOINTS = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout"];
+// Only a 403 with error "ACCOUNT_BLOCKED" means suspension; other 403s
+// (EMAIL_NOT_VERIFIED, "forbidden") must not open the suspension screen.
+export const isAccountBlocked = (err: unknown) =>
+  axios.isAxiosError(err) &&
+  err.response?.status === 403 &&
+  (err.response.data as { error?: string } | undefined)?.error === "ACCOUNT_BLOCKED";
+
+const AUTH_ENDPOINTS = [
+  "/auth/login",
+  "/auth/register",
+  "/auth/refresh",
+  "/auth/logout",
+  "/auth/verify-email",
+  "/auth/resend-verification",
+  "/auth/forgot-password",
+  "/auth/reset-password",
+  "/auth/verify-2fa",
+];
 const isAuthEndpoint = (url?: string) => Boolean(url && AUTH_ENDPOINTS.some((p) => url.includes(p)));
 
 let refreshPromise: Promise<{ token: string | null; suspended: boolean }> | null = null;
@@ -69,7 +86,7 @@ async function refreshAccessToken(): Promise<{ token: string | null; suspended: 
   } catch (err) {
     // Account got blocked while the access token was expiring — surface the
     // suspension screen instead of silently logging the user out.
-    if (axios.isAxiosError(err) && err.response?.status === 403) {
+    if (isAccountBlocked(err)) {
       return { token: null, suspended: true };
     }
     return { token: null, suspended: false };
@@ -85,7 +102,7 @@ api.interceptors.response.use(
     // Blocked / suspended account — never force logout, show the dedicated
     // suspension screen instead and leave the session as-is.
     if (status === 403) {
-      onAccountSuspended?.();
+      if (isAccountBlocked(error)) onAccountSuspended?.();
       return Promise.reject(normalizeError(error));
     }
 
@@ -147,8 +164,22 @@ export function normalizeError(error: unknown): ApiErrorShape {
       return { status, message: "Invalid email address or password." };
     }
 
+    const code = (error.response.data as { error?: string } | undefined)?.error;
+
+    if (code === "EMAIL_NOT_VERIFIED") {
+      return { status, error: code, message: "Please verify your email address before signing in." };
+    }
+
+    if (code === "INVALID_CODE") {
+      return { status, error: code, message: "The code is invalid or has expired. Check it or request a new one." };
+    }
+
     if (status === 403) {
-      return { status, message: "Your account has been suspended." };
+      return {
+        status,
+        error: code,
+        message: code === "ACCOUNT_BLOCKED" ? "Your account has been suspended." : "You do not have access to this resource.",
+      };
     }
 
     if (status === 401) {
@@ -175,6 +206,7 @@ export function normalizeError(error: unknown): ApiErrorShape {
     const data = error.response.data as { message?: string; detail?: string } | undefined;
     return {
       status,
+      error: code,
       message: data?.message || data?.detail || "An unexpected error occurred.",
     };
   }

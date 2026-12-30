@@ -13,10 +13,18 @@ _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 
 def setup_logging() -> None:
     """Configure root logging handlers/formatters. Call once at startup."""
-    level = logging.DEBUG if settings.environment == "development" else logging.INFO
+    level = logging.DEBUG if settings.is_development else logging.INFO
 
     root = logging.getLogger()
     root.setLevel(level)
+
+    # The Groq SDK logs full request options (chat text, images) at DEBUG, even in development.
+    for name in ("groq", "httpcore"):
+        logging.getLogger(name).setLevel(logging.INFO)
+
+    # Access logging is done by AccessLogMiddleware (real client IP); keep uvicorn's
+    # own access log silent even if the start command lacks --no-access-log.
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
     # Avoid duplicate handlers on reload.
     if root.handlers:
@@ -26,8 +34,6 @@ def setup_logging() -> None:
     handler.setFormatter(logging.Formatter(_LOG_FORMAT))
     root.addHandler(handler)
 
-    # Quiet down noisy third-party loggers.
-    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 

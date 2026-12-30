@@ -14,6 +14,8 @@ class UserRead(BaseModel):
     email: EmailStr
     details: str | None = None
     plan: str
+    is_verified: bool
+    is_twofa_active: bool
     created_at: datetime
 
 

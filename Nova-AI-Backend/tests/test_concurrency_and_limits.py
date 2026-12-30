@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.exceptions import ConflictError
-from app.core.limiter import _client_ip
+from app.core.limiter import client_ip
 from app.models.daily_token_usage import DailyTokenUsage
 from app.models.user import User
 from app.repositories.token_usage_repository import TokenUsageRepository
@@ -41,7 +41,7 @@ def test_client_ip_uses_the_proxy_set_client_header():
     request = _fake_request(
         {"cf-connecting-ip": "85.106.158.216", "x-forwarded-for": "1.2.3.4, 9.9.9.9"}
     )
-    assert _client_ip(request) == "85.106.158.216"
+    assert client_ip(request) == "85.106.158.216"
 
 
 def test_client_ip_never_trusts_forwarded_for():
@@ -54,14 +54,14 @@ def test_client_ip_never_trusts_forwarded_for():
     """
     a = _fake_request({"x-forwarded-for": "1.2.3.4, 203.0.113.9"})
     b = _fake_request({"x-forwarded-for": "9.9.9.9, 198.51.100.4"})
-    assert _client_ip(a) == _client_ip(b) == "10.0.0.7"
+    assert client_ip(a) == client_ip(b) == "10.0.0.7"
 
 
 def test_client_ip_falls_back_to_the_peer_address():
-    assert _client_ip(_fake_request()) == "10.0.0.7"
+    assert client_ip(_fake_request()) == "10.0.0.7"
     # A header that is present but empty must not become the bucket key.
-    assert _client_ip(_fake_request({"cf-connecting-ip": "   "})) == "10.0.0.7"
-    assert _client_ip(_fake_request(peer=None)) == "unknown"
+    assert client_ip(_fake_request({"cf-connecting-ip": "   "})) == "10.0.0.7"
+    assert client_ip(_fake_request(peer=None)) == "unknown"
 
 
 async def test_rate_limit_holds_when_a_caller_rotates_forwarded_for(client):

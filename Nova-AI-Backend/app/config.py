@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # Tavily (web search)
     tavily_api_key: str = ""
 
+    # Brevo (transactional mail). Empty key is only allowed when environment == "development".
+    brevo_api_key: str = ""
+    mail_from_email: str = "noreply@nova-ai.app"
+    mail_from_name: str = "Nova AI"
+
     # CORS
     frontend_origin: str = "http://localhost:3000"
 
@@ -54,6 +59,20 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @property
+    def is_development(self) -> bool:
+        """True only when ENVIRONMENT=development was set explicitly.
+
+        The field default is "development", so an unset variable (e.g. forgotten on the host)
+        must not count: it would print codes, log chat content at DEBUG and expose /docs.
+        """
+        return self.environment == "development" and "environment" in self.model_fields_set
+
+    @property
+    def dev_mail_console(self) -> bool:
+        """Mail may be printed instead of sent only in an explicit development environment."""
+        return self.is_development
 
 
 @lru_cache

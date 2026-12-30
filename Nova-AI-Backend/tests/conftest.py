@@ -22,28 +22,53 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.services.cache_service import CacheService, get_cache_service
 from app.services.groq_service import GroqReply, GroqService, get_groq_service
+from app.services.mail_service import MailService, get_mail_service
 
 
 class FakeCacheService(CacheService):
-    """In-memory stand-in for Redis during tests."""
+    """In-memory stand-in for Redis during tests, with TTL on a fake clock."""
 
     def __init__(self):
-        self._store: dict[str, object] = {}
-        self._counters: dict[str, int] = {}
+        self._store: dict[str, tuple[object, float | None]] = {}
+        self._counters: dict[str, tuple[int, float]] = {}
+        self._now = 0.0
+
+    def advance(self, seconds: float) -> None:
+        """Move the fake clock forward so TTLs can expire."""
+        self._now += seconds
 
     async def get_json(self, key):
-        return self._store.get(key)
+        value, expires = self._store.get(key, (None, None))
+        if expires is not None and expires <= self._now:
+            del self._store[key]
+            return None
+        return value
 
     async def set_json(self, key, value, ttl_seconds=0):
-        self._store[key] = value
+        self._store[key] = (value, self._now + ttl_seconds if ttl_seconds else None)
 
     async def delete(self, *keys):
+        removed = 0
         for key in keys:
-            self._store.pop(key, None)
+            removed += (self._store.pop(key, None) is not None) + (self._counters.pop(key, None) is not None)
+        return removed
 
     async def increment_with_expiry(self, key, window_seconds):
-        self._counters[key] = self._counters.get(key, 0) + 1
-        return self._counters[key]
+        count, expires = self._counters.get(key, (0, self._now + window_seconds))
+        if expires <= self._now:
+            count, expires = 0, self._now + window_seconds
+        self._counters[key] = (count + 1, expires)
+        return count + 1
+
+
+class FakeMailService(MailService):
+    """Records outgoing mail instead of calling Brevo. Tests read codes from `sent`."""
+
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def send(self, to_email, subject, html):
+        self.sent.append({"to": to_email, "subject": subject, "html": html})
 
 
 class FakeGroqService(GroqService):
@@ -117,15 +142,18 @@ async def client(test_engine):
             yield session
 
     fake_cache = FakeCacheService()
+    fake_mail = FakeMailService()
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_cache_service] = lambda: fake_cache
     app.dependency_overrides[get_groq_service] = lambda: FakeGroqService()
+    app.dependency_overrides[get_mail_service] = lambda: fake_mail
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         # Attach test doubles so tests can inspect cached state without parsing HTTP responses.
         ac.fake_cache = fake_cache
+        ac.fake_mail = fake_mail
         ac.session_factory = session_factory
         yield ac
 
@@ -134,7 +162,28 @@ async def client(test_engine):
 
 @pytest.fixture
 def unique_email() -> str:
-    return f"user-{uuid.uuid4().hex[:10]}@example.com"
+    # Digits mapped to letters so an address can never look like a code to the no-digits-in-notices checks.
+    return f"user-{uuid.uuid4().hex[:10].translate(str.maketrans('0123456789', 'ghijklmnop'))}@example.com"
+
+
+def assert_no_code_in_notices(client) -> None:
+    """Notice mails (no bold code) must contain none of the codes actually sent, nor any long digit run."""
+    import re
+
+    sent = client.fake_mail.sent
+    codes = [c for m in sent for c in re.findall(r"<b>(\d{8})</b>", m["html"])]
+    for m in sent:
+        if "<b>" not in m["html"]:
+            assert not any(c in m["html"] for c in codes)
+            assert not re.search(r"\d{6,}", re.sub(r"[\w.+-]+@[\w.-]+", "", m["html"]))
+
+
+async def register_verified(client: AsyncClient, email: str, password: str = "SuperSecret123"):
+    """Register through the API, then mark the account verified (skips the code step)."""
+    response = await client.post("/auth/register", json={"email": email, "password": password})
+    if response.status_code == 201:
+        await set_user_field(client, email, is_verified=True)
+    return response
 
 
 async def set_user_field(client: AsyncClient, email: str, **fields) -> None:

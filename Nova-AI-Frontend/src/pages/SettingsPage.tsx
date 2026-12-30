@@ -12,6 +12,8 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { api } from "../lib/api";
+import type { UserRead } from "../types/api";
 import { useAppStore } from "../store/useAppStore";
 import ConfirmModal from "../components/ConfirmModal";
 import { SidebarToggleButton } from "../components/Sidebar";
@@ -69,6 +71,10 @@ export default function SettingsPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteCode, setDeleteCode] = useState("");
+  const [deleteCodeSent, setDeleteCodeSent] = useState(false);
+  const [isSendingDeleteCode, setIsSendingDeleteCode] = useState(false);
+  const requestAccountCode = useAppStore((s) => s.requestAccountCode);
 
   const handleSaveDetails = async () => {
     setIsSavingDetails(true);
@@ -82,15 +88,32 @@ export default function SettingsPage() {
     }
   };
 
+  const handleSendDeleteCode = async () => {
+    setIsSendingDeleteCode(true);
+    setDeleteError(null);
+    try {
+      await requestAccountCode("delete");
+      setDeleteCodeSent(true);
+    } catch (err) {
+      setDeleteError((err as { message?: string })?.message || "Could not send the code.");
+    } finally {
+      setIsSendingDeleteCode(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     if (!password) {
       setDeleteError("Enter your password to continue.");
       return;
     }
+    if (user?.is_twofa_active && deleteCode.length !== 8) {
+      setDeleteError("Enter the 8-digit code sent to your email.");
+      return;
+    }
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      await deleteAccount(password);
+      await deleteAccount(password, user?.is_twofa_active ? deleteCode : undefined);
       navigate("/login", { replace: true });
     } catch (err) {
       const message = (err as { message?: string })?.message || "Could not delete account.";
@@ -261,9 +284,14 @@ export default function SettingsPage() {
               )}
             </div>
 
+          </section>
+
+          <SecuritySection />
+
+          <section>
             <button
               onClick={() => setDeleteModalOpen(true)}
-              className="mt-6 flex items-center gap-2 rounded-xl border border-danger/30 px-4 py-2 text-sm font-medium text-danger transition hover:bg-danger/10"
+              className="flex items-center gap-2 rounded-xl border border-danger/30 px-4 py-2 text-sm font-medium text-danger transition hover:bg-danger/10"
             >
               <Trash2 className="h-4 w-4" />
               Permanently Delete Account
@@ -276,8 +304,14 @@ export default function SettingsPage() {
         open={deleteModalOpen}
         onOpenChange={(open) => {
           setDeleteModalOpen(open);
+          // 2FA may have been switched on in another tab; the store copy can be stale.
+          if (open) {
+            api.get<UserRead>("/users/me").then((r) => useAppStore.setState({ user: r.data })).catch(() => {});
+          }
           if (!open) {
             setPassword("");
+            setDeleteCode("");
+            setDeleteCodeSent(false);
             setDeleteError(null);
           }
         }}
@@ -310,6 +344,36 @@ export default function SettingsPage() {
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
+          {user?.is_twofa_active && (
+            <div className="mt-3">
+              <label htmlFor="delete-code" className="mb-1.5 block text-sm font-medium text-text-body">
+                Email Code
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="delete-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={8}
+                  value={deleteCode}
+                  onChange={(e) => setDeleteCode(e.target.value.replace(/\D/g, ""))}
+                  className="w-full rounded-xl border border-border bg-bg-main px-3 py-2 text-sm text-text-body focus:border-danger focus:outline-none"
+                  placeholder="8-digit code"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendDeleteCode}
+                  disabled={isSendingDeleteCode}
+                  className="shrink-0 rounded-xl border border-border px-3 py-2 text-sm text-text-body hover:bg-hover disabled:opacity-60"
+                >
+                  {deleteCodeSent ? "Resend code" : "Send code"}
+                </button>
+              </div>
+              {deleteCodeSent && (
+                <p className="mt-1.5 text-xs text-text-secondary">Code sent to your email.</p>
+              )}
+            </div>
+          )}
           {deleteError && <p className="mt-1.5 text-xs text-danger">{deleteError}</p>}
         </div>
       </ConfirmModal>
@@ -355,5 +419,223 @@ function UsageMeter({ icon, label, used, limit, formatValue }: UsageMeterProps) 
         </div>
       )}
     </div>
+  );
+}
+
+const INPUT_CLASS =
+  "w-full rounded-xl border border-border bg-bg-card px-3 py-2 text-sm text-text-body placeholder:text-text-secondary focus:border-accent focus:outline-none";
+const BUTTON_CLASS =
+  "flex items-center gap-2 rounded-xl bg-user-gradient px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
+
+/** Runs an async action with busy / error / success state for one card. */
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const run = async (fn: () => Promise<void>, success?: string): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await fn();
+      if (success) setNotice(success);
+      return true;
+    } catch (err) {
+      setError((err as { message?: string })?.message || "Something went wrong.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, notice, run };
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  code,
+  autoComplete,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  code?: boolean;
+  autoComplete?: string;
+}) {
+  return (
+    <label className="block text-sm font-medium text-text-body">
+      <span className="mb-1.5 block">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(code ? e.target.value.replace(/\D/g, "") : e.target.value)}
+        inputMode={code ? "numeric" : undefined}
+        maxLength={code ? 8 : 128}
+        autoComplete={code ? "one-time-code" : autoComplete}
+        placeholder={code ? "8-digit code" : undefined}
+        className={INPUT_CLASS}
+      />
+    </label>
+  );
+}
+
+function Status({ error, notice }: { error: string | null; notice: string | null }) {
+  if (error) return <p role="alert" className="text-xs text-danger">{error}</p>;
+  if (notice) return <p role="status" className="text-xs text-success">{notice}</p>;
+  return null;
+}
+
+function SecuritySection() {
+  const user = useAppStore((s) => s.user);
+  const requestAccountCode = useAppStore((s) => s.requestAccountCode);
+  const changePassword = useAppStore((s) => s.changePassword);
+  const requestEmailChange = useAppStore((s) => s.requestEmailChange);
+  const confirmEmailChange = useAppStore((s) => s.confirmEmailChange);
+  const setTwoFactor = useAppStore((s) => s.setTwoFactor);
+
+  const pw = useAction();
+  const [pwSent, setPwSent] = useState(false);
+  const [curPw, setCurPw] = useState("");
+  const [pwCode, setPwCode] = useState("");
+  const [newPw, setNewPw] = useState("");
+
+  const em = useAction();
+  const [emSent, setEmSent] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emPw, setEmPw] = useState("");
+  const [emCode, setEmCode] = useState("");
+
+  const tf = useAction();
+  const [tfPw, setTfPw] = useState("");
+
+  const twofaOn = !!user?.is_twofa_active;
+
+  const sendPwCode = async () => {
+    if (await pw.run(() => requestAccountCode("password"), "Code sent to your email.")) setPwSent(true);
+  };
+
+  const submitPassword = async () => {
+    if (newPw.length < 8) return pw.run(async () => { throw { message: "New password must be at least 8 characters." }; });
+    const ok = await pw.run(() => changePassword(curPw, pwCode, newPw), "Password changed.");
+    if (ok) {
+      setPwSent(false);
+      setCurPw("");
+      setPwCode("");
+      setNewPw("");
+    }
+  };
+
+  const sendEmailCode = async () => {
+    if (await em.run(() => requestEmailChange(newEmail.trim(), emPw), "Code sent to the new address.")) {
+      setEmSent(true);
+    }
+  };
+
+  const submitEmail = async () => {
+    const ok = await em.run(() => confirmEmailChange(emCode), "Email address updated.");
+    if (ok) {
+      setEmSent(false);
+      setNewEmail("");
+      setEmPw("");
+      setEmCode("");
+    }
+  };
+
+  const toggleTwoFactor = async () => {
+    const ok = await tf.run(
+      () => setTwoFactor(!twofaOn, tfPw),
+      twofaOn ? "Two-factor authentication turned off." : "Two-factor authentication turned on.",
+    );
+    if (ok) setTfPw("");
+  };
+
+  return (
+    <section className="space-y-4">
+      <h2 className="text-lg font-semibold text-text-heading">Security</h2>
+
+      <div className="space-y-3 rounded-2xl border border-border bg-bg-card p-4">
+        <h3 className="font-medium text-text-heading">Change Password</h3>
+        {!pwSent ? (
+          <>
+            <p className="text-sm text-text-secondary">
+              We'll email a code to {user?.email} to confirm it's you.
+            </p>
+            <button onClick={sendPwCode} disabled={pw.busy} className={BUTTON_CLASS}>
+              {pw.busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Send Code
+            </button>
+          </>
+        ) : (
+          <>
+            <Field label="Current Password" type="password" value={curPw} onChange={setCurPw} autoComplete="current-password" />
+            <Field label="Email Code" code value={pwCode} onChange={setPwCode} />
+            <Field label="New Password" type="password" value={newPw} onChange={setNewPw} autoComplete="new-password" />
+            <div className="flex gap-2">
+              <button onClick={submitPassword} disabled={pw.busy || !curPw || pwCode.length !== 8 || !newPw} className={BUTTON_CLASS}>
+                {pw.busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                Change Password
+              </button>
+              <button onClick={sendPwCode} disabled={pw.busy} className="rounded-xl border border-border px-4 py-2 text-sm text-text-body hover:bg-hover disabled:opacity-60">
+                Resend Code
+              </button>
+            </div>
+          </>
+        )}
+        <Status error={pw.error} notice={pw.notice} />
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-border bg-bg-card p-4">
+        <h3 className="font-medium text-text-heading">Change Email</h3>
+        <p className="text-sm text-text-secondary">Current address: {user?.email}</p>
+        {!emSent ? (
+          <>
+            <Field label="New Email" type="email" value={newEmail} onChange={setNewEmail} autoComplete="email" />
+            <Field label="Current Password" type="password" value={emPw} onChange={setEmPw} autoComplete="current-password" />
+            <button onClick={sendEmailCode} disabled={em.busy || !newEmail || !emPw} className={BUTTON_CLASS}>
+              {em.busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Send Code
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-text-secondary">Enter the code we sent to {newEmail}.</p>
+            <Field label="Email Code" code value={emCode} onChange={setEmCode} />
+            <div className="flex gap-2">
+              <button onClick={submitEmail} disabled={em.busy || emCode.length !== 8} className={BUTTON_CLASS}>
+                {em.busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                Confirm Email
+              </button>
+              <button onClick={sendEmailCode} disabled={em.busy} className="rounded-xl border border-border px-4 py-2 text-sm text-text-body hover:bg-hover disabled:opacity-60">
+                Resend Code
+              </button>
+              <button onClick={() => { setEmSent(false); setEmCode(""); }} disabled={em.busy} className="rounded-xl border border-border px-4 py-2 text-sm text-text-body hover:bg-hover disabled:opacity-60">
+                Change address
+              </button>
+            </div>
+          </>
+        )}
+        <Status error={em.error} notice={em.notice} />
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-border bg-bg-card p-4">
+        <h3 className="font-medium text-text-heading">
+          Two-Factor Authentication: {twofaOn ? "On" : "Off"}
+        </h3>
+        <p className="text-sm text-text-secondary">
+          {twofaOn
+            ? "Signing in and deleting your account require an email code."
+            : "Require an email code when you sign in or delete your account."}
+        </p>
+        <Field label="Current Password" type="password" value={tfPw} onChange={setTfPw} autoComplete="current-password" />
+        <button onClick={toggleTwoFactor} disabled={tf.busy || !tfPw} className={BUTTON_CLASS}>
+          {tf.busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          {twofaOn ? "Turn Off" : "Turn On"}
+        </button>
+        <Status error={tf.error} notice={tf.notice} />
+      </div>
+    </section>
   );
 }

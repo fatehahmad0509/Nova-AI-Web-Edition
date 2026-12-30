@@ -47,7 +47,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 1 — Veritabanı kolonları ve migration ⬜ `[backend]`
+## Aşama 1 — Veritabanı kolonları ve migration ✅ `[backend]`
 
 **Dosyalar**
 - Değiştir: `Nova-AI-Backend/app/models/user.py`
@@ -72,7 +72,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 2 — Kod altyapısı, mail göndericisi ve yapılandırma ⬜ `[backend]`
+## Aşama 2 — Kod altyapısı, mail göndericisi ve yapılandırma ✅ `[backend]`
 
 **Dosyalar**
 - Oluştur: `Nova-AI-Backend/app/services/verification_code_service.py`
@@ -136,7 +136,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 3 — Kayıt doğrulaması ve giriş kapısı ⬜ `[backend]` **(riskli)**
+## Aşama 3 — Kayıt doğrulaması ve giriş kapısı ✅ `[backend]` **(riskli)**
 
 **Dosyalar**
 - Değiştir: `Nova-AI-Backend/app/api/auth.py`, `app/services/auth_service.py`,
@@ -178,7 +178,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 4 — Şifremi unuttum ve oturum düşürme ⬜ `[backend]` **(riskli)**
+## Aşama 4 — Şifremi unuttum ve oturum düşürme ✅ `[backend]` **(riskli)**
 
 **Dosyalar**
 - Değiştir: `app/api/auth.py`, `app/services/auth_service.py`, `app/schemas/auth.py`,
@@ -214,7 +214,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 5 — Oturum içi şifre değiştirme ve ortak kod uç noktası ⬜ `[backend]`
+## Aşama 5 — Oturum içi şifre değiştirme ve ortak kod uç noktası ✅ `[backend]`
 
 **Dosyalar**
 - Değiştir: `Nova-AI-Backend/app/api/users.py`, `app/services/account_service.py`,
@@ -241,7 +241,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 6 — E-posta adresini değiştirme ⬜ `[backend]`
+## Aşama 6 — E-posta adresini değiştirme ✅ `[backend]`
 
 **Dosyalar**
 - Değiştir: `app/api/users.py`, `app/services/account_service.py`, `app/schemas/account.py`,
@@ -273,7 +273,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 7 — 2FA (mail kodu) ⬜ `[backend]` **(riskli)**
+## Aşama 7 — 2FA (mail kodu) ✅ `[backend]` **(riskli)**
 
 **Dosyalar**
 - Değiştir: `app/api/auth.py`, `app/api/users.py`, `app/services/auth_service.py`,
@@ -309,7 +309,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 8 — Bildirim mailleri ⬜ `[backend]`
+## Aşama 8 — Bildirim mailleri ✅ `[backend]`
 
 **Dosyalar**
 - Değiştir: `app/api/auth.py`, `app/api/users.py`, `app/services/auth_service.py`,
@@ -337,7 +337,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 9 — API istemcisi ve hata biçimi ⬜ `[frontend]`
+## Aşama 9 — API istemcisi ve hata biçimi ✅ `[frontend]`
 
 **Dosyalar**
 - Değiştir: `Nova-AI-Frontend/src/lib/api.ts`, `src/types/api.ts`
@@ -363,7 +363,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 10 — Doğrulama ekranı ve yönlendirmeler ⬜ `[frontend]`
+## Aşama 10 — Doğrulama ekranı ve yönlendirmeler ✅ `[frontend]`
 
 **Dosyalar**
 - Oluştur: `Nova-AI-Frontend/src/pages/VerifyEmailPage.tsx`
@@ -386,7 +386,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 11 — Şifremi unuttum ekranı ⬜ `[frontend]`
+## Aşama 11 — Şifremi unuttum ekranı ✅ `[frontend]`
 
 **Dosyalar**
 - Oluştur: `Nova-AI-Frontend/src/pages/ForgotPasswordPage.tsx`
@@ -405,7 +405,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 12 — 2FA giriş ekranı ⬜ `[frontend]`
+## Aşama 12 — 2FA giriş ekranı ✅ `[frontend]`
 
 **Dosyalar**
 - Oluştur: `Nova-AI-Frontend/src/pages/TwoFactorPage.tsx`
@@ -424,7 +424,7 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ---
 
-## Aşama 13 — Ayarlar: şifre, e-posta, 2FA ve silme ⬜ `[frontend]`
+## Aşama 13 — Ayarlar: şifre, e-posta, 2FA ve silme ✅ `[frontend]`
 
 **Dosyalar**
 - Değiştir: `Nova-AI-Frontend/src/pages/SettingsPage.tsx`, `src/store/useAppStore.ts`
@@ -476,3 +476,160 @@ sahibi olan aşamanın kabul kriterine testiyle birlikte eklendi:
 
 ### 2026-12-29 — Plan hazırlandı
 Tasarım dokümanı ve bu plan yazıldı. Hiçbir aşamaya başlanmadı. Kod değişikliği yok.
+
+### 2026-12-29 — Aşama 1
+- Yapılanlar: `User`'a `is_verified` (default False / server_default true), `is_twofa_active`
+  (False / false), `password_changed_at` (nullable, timezone) eklendi; migration 0006
+  (revision `0006`, down `0005`); `UserRead`'e `is_verified`, `is_twofa_active` eklendi
+  (zorunlu alanlar, varsayılansız).
+- Dosyalar: `Nova-AI-Backend/app/models/user.py`, `app/schemas/user.py`,
+  `alembic/versions/0006_add_email_verification_and_twofa.py`.
+- Doğrulama: `python -m pytest -q` → PASSED (65 passed). Migration: yerel Postgres yok;
+  0001-0005 SQLite'ta çalışmıyor (Postgres'e özgü check constraint). 0006 tek başına SQLite'ta
+  `stamp 0005` sonrası upgrade/downgrade/upgrade → PASSED, mevcut satır `is_verified=1`,
+  `is_twofa_active=0`, `password_changed_at=NULL` aldı. Gerçek Postgres'te `alembic upgrade head`
+  → NOT RUN.
+- Sapmalar ve notlar: yok. Not: testler SQLite'ta `create_all` ile şema kuruyor; yeni
+  kullanıcılar `is_verified=False` ile oluşuyor; giriş kapısı Aşama 3'te eklenene kadar
+  davranışa etkisi yok (65 test yeşil).
+
+### 2026-12-29 — Aşama 2
+- Yapılanlar: `VerificationCodeService` (issue/verify/enforce_email_quota, `CodePurpose`,
+  `get_verification_code_service` bağımlılığı), `MailService` (Brevo HTTP, hata yutulur, dev+anahtarsız
+  konsola basar) + `get_mail_service`; `EmailNotVerifiedError`/`InvalidCodeError`/`InvalidPasswordError`;
+  `_client_ip` -> `client_ip`; config + env.example'a 3 Brevo anahtarı; `main.check_mail_config`
+  lifespan'da çağrılır; conftest'te TTL'li sahte Redis (`advance(sn)`) ve `FakeMailService`
+  (`client.fake_mail.sent`, `client.fake_cache`).
+- Dosyalar: `app/services/verification_code_service.py`, `app/services/mail_service.py`,
+  `app/config.py`, `env.example`, `app/core/exceptions.py`, `app/core/limiter.py`, `app/main.py`,
+  `tests/conftest.py`, `tests/test_verification_codes.py` (yeni, 13 test),
+  `tests/test_concurrency_and_limits.py` (yalnızca `client_ip` yeniden adlandırması).
+- Doğrulama: `python -m pytest -q` -> PASSED (78 passed). Gerçek Brevo çağrısı -> NOT RUN (kural gereği);
+  `MailService.send` HTTP yolu için test yok.
+- Sapmalar ve notlar: (1) Sahte `delete` artık sayaçları da siliyor (deneme sayacı silinebilsin diye).
+  (2) 5. yanlış denemede kod silinir (`attempts >= 5`). (3) Redis `increment_with_expiry` hata verirse 0
+  döner (fail open): bu durumda kota ve deneme sınırı çalışmaz; kod okuması yine kapalı tarafa düşer.
+  (4) HMAC `purpose:user_id:code` üzerinden alınır. (5) Mail metinleri Türkçe. (6) Servisler
+  `get_verification_code_service` ile enjekte edilecek; Aşama 3 bunu kullanabilir.
+  (7) `send_login_notice(to, ip, when: datetime)` imzası.
+
+### 2026-12-29 — Aşama 3
+- Yapılanlar: `register` artık doğrulanmamış kullanıcı açar, adres kotasını uygular, VERIFY kodu üretip
+  `BackgroundTasks` ile mailler (kod yazımı doğrulanamazsa loglanır, yine 201). `login` şifre ve
+  `is_blocked` sonrası `EmailNotVerifiedError` (403) atar. Yeni: `POST /auth/verify-email` (204, token yok;
+  bilinmeyen adres/zaten doğrulanmış -> 400 INVALID_CODE), `POST /auth/resend-verification` (her zaman 204,
+  kota varlık kontrolünden önce). `UserRepository.set_verified`. `AuthService` ctor'a `codes` ve `mail` eklendi;
+  `register`/`resend_verification` `background: BackgroundTasks` alır.
+- Dosyalar: `app/api/auth.py`, `app/services/auth_service.py`, `app/schemas/auth.py`,
+  `app/repositories/user_repository.py`, `tests/conftest.py` (`register_verified` yardımcısı),
+  `tests/test_auth.py` (+9 test; `_register` artık doğrulanmış kaydeder, `_register_unverified` eklendi),
+  `tests/test_chat.py`, `tests/test_account.py`.
+- Doğrulama: `python -m pytest -q` -> PASSED (87 passed).
+- Sapmalar ve notlar: (1) conftest'te önceden kayıt yardımcısı yoktu; `register_verified` eklendi, test_auth._register
+  ve test_chat._auth_headers onu kullanıyor. (2) Kayıt adres kotasını (1/dk) tükettiği için aynı adresle hemen
+  tekrar kayıt/resend yapan testler `client.fake_cache.advance(61)` kullanır (test_account silme sonrası kayıt dahil).
+  (3) Kota, mevcut-adres 409 kontrolünden sonra çalışır. (4) 403 EMAIL_NOT_VERIFIED yalnızca doğru şifre sonrası.
+
+## Sıradaki adım (güncel)
+- Aşama 1-13 tamamlandı. Kalan: elle uçtan uca doğrulama (dört ayar akışı, 2FA girişi) ve yayın (frontend backend'den önce).
+
+### 2026-12-29 — Debug
+- BUG-001: `verify` deneme sayacını karşılaştırmadan önce artırıyor, sayaç 0 dönerse reddediyor, kodu `delete` dönüş değeriyle atomik tüketiyor (`verification_code_service.py`, `cache_service.delete` artık silinen anahtar sayısını döndürüyor, fake cache uyumlu).
+- BUG-002: `issue` + mail gönderimi tek arka plan görevine taşındı (`auth_service._issue_and_send`), register ve resend için.
+- TEST-001/002: eşzamanlılık, 409, verified verify-email, kod yazımı başarısızken 201 ve kota testleri eklendi.
+- Doğrulama: `python -m pytest -q` -> 95 passed.
+
+### 2026-12-29 — Aşama 4
+- Yapılanlar: `POST /auth/forgot-password` (her zaman 204, kota varlık kontrolünden önce, issue+mail arka planda) ve `POST /auth/reset-password` (bilinmeyen adres/yanlış kod 400 INVALID_CODE; şifreyi değiştirir, doğrulanmamış hesabı doğrulanmış sayar, 204). `UserRepository.update_password` (şifre + `password_changed_at`, uygulama saati, tam saniye). `core/jwt.issued_before(payload, changed_at)`; kontrol `get_current_user` ve `AuthService.refresh` içinde. `_issue_and_send` artık `purpose` alır (Aşama 7/8 de kullanabilir).
+- Dosyalar: `app/api/auth.py`, `app/services/auth_service.py`, `app/schemas/auth.py`, `app/repositories/user_repository.py`, `app/core/dependencies.py`, `app/core/jwt.py`, `tests/test_password_reset.py` (yeni, 6 test).
+- Doğrulama: `python -m pytest -q` -> PASSED (101 passed).
+- Sapmalar ve notlar: (1) `issued_before` `jwt.py`'ye eklendi (iki yerde ortak). (2) Kontrol `iat < password_changed_at`; sıfırlamayla AYNI saniyede alınmış eski token geçerli kalır (şartname böyle). Testler bu yüzden 1.1 sn bekler. (3) SQLite tz'siz döner; `issued_before` naive değeri UTC sayar. (4) Sıfırlamada iki commit var (update_password, gerekirse set_verified).
+
+### 2026-12-29 — Debug
+- BUG-001: `login` bcrypt'ten sonra kullanıcıyı yeniden okuyor (`UserRepository.refresh`); `password_hash`/`password_changed_at` değiştiyse 401. Yarış testi `test_login_racing_a_reset_gets_no_tokens`. `refresh` akışında get_by_id ile token üretimi arasında await yok, ek okuma yapılmadı. Aşama 5 aynı deseni (önce snapshot, bcrypt, `repo.refresh`, karşılaştır) kullanabilir.
+- BUG-002: `update_password(..., mark_verified=True)` ile reset tek commit (Aşama 4 sapma notu 4 artık geçersiz).
+- SEC-001: bırakıldı.
+- Doğrulama: `python -m pytest -q` -> 102 passed.
+
+### 2026-12-29 — Aşama 5
+- Yapılanlar: `POST /users/me/code` (`purpose` Literal `password|delete`, 204, `enforce_email_quota(user.email)`, issue+mail arka planda) ve `PUT /users/me/password` (mevcut şifre + PASSWORD kodu; `update_password`; yeni token çifti `TokenResponse`, `password_changed_at` yazıldıktan sonra üretilir). Mevcut şifre kontrolünde login'deki yarış deseni: bcrypt öncesi `(password_hash, password_changed_at)` snapshot, sonra `repo.refresh`, değiştiyse `InvalidPasswordError` (400). Sıra: şifre doğrula -> yarış kontrolü -> kod doğrula (yanlış şifre kod denemesi harcamaz).
+- Dosyalar: `app/api/users.py`, `app/services/account_service.py` (ctor'a `codes`, `mail` eklendi), `app/schemas/account.py`, `tests/test_password_change.py` (yeni, 7 test).
+- Doğrulama: `python -m pytest -q` -> PASSED (110 passed).
+- Sapmalar ve notlar: (1) `AccountService._issue_and_send`, `AuthService._issue_and_send`'in kopyası (6 satır); Aşama 6/7 AccountService'te bunu kullanabilir (DELETE kodu da aynı yoldan gider, tüketimi Aşama 7). (2) Şifre değişikliği bildirim maili Aşama 8. (3) `delete_account` hâlâ yanlış şifrede 401 veriyor (mevcut davranış, Aşama 7 kapsamında değerlendirilebilir).
+
+### 2026-12-29 — Aşama 6
+- Yapılanlar: `POST /users/me/email/request-code` (şifre doğrula + yarış kontrolü, küçük harfe çevir, başkasında/kendi adresinde 409, kota YENİ adrese göre, `_issue_and_send(..., EMAIL_CHANGE, payload)` arka planda yeni adrese) ve `PUT /users/me/email` (kod doğrula, `update_email`, eski adrese `send_email_changed` arka planda, `UserRead` döner). `UserRepository.update_email` (IntegrityError -> rollback -> ConflictError). Şifre + yarış kontrolü `AccountService._check_current_password` yardımcısına çıkarıldı; `change_password` da onu kullanıyor. `_issue_and_send` isteğe bağlı `payload` alır.
+- Dosyalar: `app/api/users.py`, `app/services/account_service.py`, `app/schemas/account.py`, `app/repositories/user_repository.py`, `tests/test_email_change.py` (yeni, 8 test).
+- Doğrulama: `python -m pytest -q` -> PASSED (118 passed).
+- Sapmalar ve notlar: (1) Sıra: şifre -> 409 kontrolü -> kota; 409 kotayı tüketmez. (2) 409 kontrolü kayıtlı adres sızdırır (kimliği doğrulanmış kullanıcıya, şartname böyle). (3) Başarıda token'lar geçerli kalır (e-posta değişimi oturum düşürmez). (4) Aşama 8 bildirimi (`send_email_changed`) burada eklendi; Aşama 8 yalnızca test eder.
+
+### 2026-12-29 — Aşama 7
+- Yapılanlar: `LoginResponse` (opsiyonel token'lar + `twofa_required`); `login` şifre -> yarış kontrolü -> is_blocked -> is_verified sonrası 2FA dalı: `enforce_email_quota` + arka planda LOGIN kodu, 200 `{"twofa_required": true}`. `POST /auth/verify-2fa` (rate limit; kod doğrulanır, sonra is_blocked/is_verified kontrolü, `TokenResponse`; bilinmeyen adres 400 INVALID_CODE). `PUT /users/me/2fa` (`_check_current_password`, `UserRepository.set_twofa`, `UserRead`). `DELETE /users/me` gövdesine `code`; `is_twofa_active` ise şifre doğrulandıktan SONRA DELETE kodu doğrulanır (yok/yanlış -> 400 INVALID_CODE); silme kod doğrulamadan sonra başlar.
+- Dosyalar: `app/api/auth.py`, `app/api/users.py`, `app/services/auth_service.py`, `app/services/account_service.py`, `app/schemas/auth.py`, `app/schemas/account.py`, `app/repositories/user_repository.py`, `tests/test_twofa.py` (yeni, 15 test).
+- Doğrulama: `python -m pytest -q` -> PASSED (133 passed).
+- Sapmalar ve notlar: (1) `AuthService.login` artık `background` alır ve 2FA'da `None` döner. (2) `verify-2fa` kodu ÖNCE doğrular, blocked/verified kontrolü sonra: kodsuz biri bir adresin askıda olduğunu öğrenemez. (3) 2FA login kodu adres kotasını (1/dk) kullanır; kod isteyip hemen tekrar girişte 429 gelir. (4) DELETE'te yanlış şifre HÂLÂ 401 (değiştirilmedi); frontend `DELETE /users/me` 401'ini "oturum doldu" diye ele almamalı (sessiz refresh/çıkış tetiklememeli), yanlış şifre mesajı göstermeli. (5) Bekleyen LOGIN kodu şifre sıfırlamasıyla iptal edilmez (10 dk TTL, 5 deneme). (6) Hesap silme döngüsü konuşma başına commit eder (mevcut davranış); kod doğrulaması öncesinde olduğu için kod hatasında hiçbir şey silinmez.
+
+### 2026-12-29 — Debug
+- Düzeltilenler: BUG-001 login 2FA dalı paylaşılan adres kotasını tüketmiyor; ayrı `auth:quota:login:{email}` (1/dk), aşılınca mail atılmadan `twofa_required` döner. BUG-002/004 `VerificationCodeService.revoke_all(user_id)`: e-posta değişiminde, sıfırlamada ve oturum içi şifre değişiminde tüm bekleyen kodlar silinir. BUG-003 `/users/me` kod/şifre/2FA/silme/e-posta uç noktalarına kullanıcı başına 10/dk (`account`), kod isteyen ikisine ayrıca IP başına 10/dk. BUG-005 hesap silmede yanlış şifre 400 INVALID_PASSWORD (`_check_current_password`); Aşama 7 notları (3), (4), (5) artık geçersiz. BUG-007 Redis hata logunda anahtarın yalnızca ilk iki segmenti. BUG-006 bilerek bırakıldı (silmeden önce kod tüketimi).
+- Dosyalar: `app/services/{auth,account,verification_code,cache}_service.py`, `app/api/users.py`, `tests/test_review_fixes.py` (yeni, 9 test), `tests/test_account.py`, `tests/test_twofa.py`.
+- Doğrulama: `python -m pytest -q` -> PASSED (142 passed).
+
+### 2026-12-29 — Debug
+- Düzeltilenler: MED-001 login kotası aşılsa bile bekleyen LOGIN kodu yoksa yeni kod/mail üretilir (`VerificationCodeService.has_pending`); sessiz kalma yalnız "kota aşıldı VE bekleyen kod var" durumunda. LOW-001 Redis hata logunda `exc_info` kaldırıldı, `type(exc).__name__` loglanır (ResponseError mesajı e-posta taşıyabiliyordu). LOW-002 bilerek dokunulmadı.
+- Dosyalar: `app/services/{auth,verification_code,cache}_service.py`, `tests/test_review_fixes.py` (+2 test).
+- Doğrulama: `python -m pytest -q` -> PASSED (144 passed).
+
+### 2026-12-29 — Aşama 8
+- Yapılanlar: giriş bildirimi (`AuthService._notify_login`, `client_ip(request)` + UTC zaman; 2FA kapalıysa `login`'de, açıksa yalnızca `verify-2fa` token ürettiğinde; refresh/başarısız girişte yok). Şifre değişti bildirimi `AccountService.change_password` ve `AuthService.reset_password` sonrası. Tümü BackgroundTasks ile. E-posta değişti bildirimi (Aşama 6) testle doğrulandı.
+- Dosyalar: `app/api/auth.py`, `app/api/users.py`, `app/services/auth_service.py`, `app/services/account_service.py`, `tests/test_mail_notifications.py` (yeni, 8 test), `tests/test_review_fixes.py` (bir sayım assert'i yalnızca kod maillerini sayacak şekilde düzeltildi).
+- Doğrulama: `python -m pytest -q` -> PASSED (152 passed).
+- Sapmalar ve notlar: servis imzaları değişti: `login(..., background, request)`, `verify_2fa(email, code, background, request)`, `reset_password(..., background)`, `change_password(..., background)`. Bildirimler yalnızca ilgili işlem commit edildikten sonra kuyruğa eklenir.
+
+
+### 2026-12-29 — Debug
+
+HIGH-001: mail konsol istisnası yalnızca ENVIRONMENT açıkça verilmişse (`Settings.dev_mail_console`; `check_mail_config` ve `MailService.send`). MED-001: 2FA giriş kodu için saatlik 5 mail sınırı (`auth:quota:login:1h:{email}`, yalnızca mail gidecekken sayılır). LOW-001: gerçek `MailService.send` için MockTransport testleri (`tests/test_mail_service_http.py`). LOW-002: ACCOUNT_BLOCKED / EMAIL_NOT_VERIFIED girişlerinde mail gönderilmediği testi. Doğrulama: `python -m pytest -q` → 161 passed.
+
+### 2026-12-29 — Debug
+
+MED-002: saatlik 2FA kod sınırı aşıldığında bekleyen kod yoksa `/auth/login` artık 429 (`RateLimitError`) döner (bekleyen kod varsa sessiz 200 aynı); `reset_password` ve `change_password` başarıdan sonra `auth:quota:login:{email}` ve `auth:quota:login:1h:{email}` sayaçlarını siler (anahtarlar `cache_service.login_quota_keys`). LOW-003: sınır aşıldı + bekleyen kod yolu ve iki kilit açma yolu için testler (`tests/test_review_fixes.py`; eski saatlik sınır testi 429'a göre güncellendi). Doğrulama: `python -m pytest -q` → 164 passed.
+
+### 2026-12-29 — Aşama 9
+- Yapılanlar: `ApiErrorShape.error`; `normalizeError` backend `error` kodunu doldurur, `EMAIL_NOT_VERIFIED` / `INVALID_CODE` için mesajlar, 403 "askıya alındı" mesajı yalnızca `ACCOUNT_BLOCKED`. Yeni `isAccountBlocked(err)` yardımcısı (`api.ts`, dışa açık); interceptor 403 dalı ve `refreshAccessToken` onu kullanır; `useAppStore.init()` `normalized.error === "ACCOUNT_BLOCKED"` kontrol eder. `AUTH_ENDPOINTS`'e 5 yeni uç nokta. `UserRead`'e `is_verified`, `is_twofa_active`; `LoginResponse` tipi.
+- Dosyalar: `Nova-AI-Frontend/src/lib/api.ts`, `src/types/api.ts`, `src/store/useAppStore.ts`.
+- Doğrulama: `npm run build` -> PASSED (önce `npm install` gerekti). Elle 403 `forbidden` kontrolü -> NOT RUN (kodla sağlandı: yalnızca ACCOUNT_BLOCKED askıya alma ekranını açar).
+- Sapmalar ve notlar: backend hata gövdesi `{success, message, error}`; hata kodu `error` alanında. Mesajlar projenin mevcut diline uyup İngilizce. `DELETE /users/me` yanlış şifre artık 400 INVALID_PASSWORD, sunucu mesajı gösterilir. 429 `rate_limited` genel "Too many requests" mesajına düşer. `login` store eylemi hâlâ `LoginResponse`'u işlemiyor (Aşama 12).
+
+### 2026-12-29 — Aşama 10
+- Yapılanlar: `/verify` rotası (korumasız, `VerifyEmailPage`): e-posta router state'inden gelir, yoksa girdi alanı gösterilir; 8 haneli kod (yalnızca rakam), "Verify Email", 60 sn geri sayımlı "Resend code" (state ile gelindiyse sayım açılışta başlar, kayıt/giriş zaten kod göndermiş olur). Başarıda `/login`e gider. `RegisterPage` başarıda 1200 ms sonra `/verify`e (e-posta state'te). `LoginPage` `error === "EMAIL_NOT_VERIFIED"` ise `/verify`e yönlendirir. Store: `verifyEmail`, `resendVerification`.
+- Dosyalar: `Nova-AI-Frontend/src/pages/VerifyEmailPage.tsx` (yeni), `src/App.tsx`, `src/pages/RegisterPage.tsx`, `src/pages/LoginPage.tsx`, `src/store/useAppStore.ts`.
+- Doğrulama: `npm run build` -> PASSED. Elle doğrulanmamış giriş akışı -> NOT RUN (kodla sağlandı).
+- Sapmalar ve notlar: Resend başarı mesajı hesabın varlığını açığa vermemek için nötr ("If this address needs verification..."). Girişten gelindiğinde sayım da 60 sn başlar (kod giriş denemesinde gönderilmiş olmayabilir; kullanıcı 60 sn bekleyebilir). 429 genel "Too many requests" mesajına düşer. `tsconfig.tsbuildinfo` build ile yeniden yazıldı (zaten değişikliklerdeydi).
+
+### 2026-12-29 — Aşama 11
+- Yapılanlar: `/forgot-password` rotası (korumasız, `ForgotPasswordPage`): adım 1 e-posta -> `forgotPassword` (her zaman nötr başarı mesajı), adım 2 8 haneli kod + yeni şifre (min 8, göster/gizle) -> `resetPassword` (`new_password` alanı); başarıda `/login`e gider. 400 INVALID_CODE / 422 / 429 sunucu/normalize mesajıyla gösterilir. `LoginPage`'e "Forgot password?" bağlantısı. Store: `forgotPassword`, `resetPassword`.
+- Aşama 10 düzeltmesi: `RegisterPage` `/verify`e `{ email, fromRegister: true }` gönderir. `VerifyEmailPage` geri sayımı yalnızca `fromRegister` ise 60 sn başlatır; girişten gelindiğinde "Resend code" hemen aktif, ipucu ("Your email isn't verified yet. Click Resend code to get a new code.") ve başlık metni farklı.
+- Dosyalar: `Nova-AI-Frontend/src/pages/ForgotPasswordPage.tsx` (yeni), `src/App.tsx`, `src/pages/LoginPage.tsx`, `src/pages/RegisterPage.tsx`, `src/pages/VerifyEmailPage.tsx`, `src/store/useAppStore.ts`.
+- Doğrulama: `npm run build` -> PASSED. Elle akış -> NOT RUN.
+- Sapmalar ve notlar: Adım 2'de yeniden kod isteme için "Use a different email or resend code" düğmesi adım 1'e döner (ayrı geri sayım yok; backend rate limit korur).
+
+### 2026-12-29 — Aşama 12
+- Yapılanlar: `/login/2fa` rotası (korumasız, `TwoFactorPage`): 8 haneli kod -> `verifyTwoFactor` -> token yazılır, kullanıcı yüklenir, `from` yoluna (yoksa `/`) gider. E-posta router state ile gelir; yoksa `/login`e yönlendirir. `login` artık `Promise<boolean>` döner (true = 2FA gerekli, token yazılmaz); `LoginPage` true ise `/login/2fa`ya gider. Token yazma + kullanıcı/sohbet yükleme `startSession` eylemine çıkarıldı (login ve 2FA ortak). 400 INVALID_CODE, 403, 429 mesajları sunucu/normalize mesajıyla gösterilir; EMAIL_NOT_VERIFIED `/verify`e yönlendirir. "Back to Sign In" bağlantısı var.
+- Dosyalar: `Nova-AI-Frontend/src/pages/TwoFactorPage.tsx` (yeni), `src/App.tsx`, `src/pages/LoginPage.tsx`, `src/store/useAppStore.ts`.
+- Doğrulama: `npm run build` -> PASSED. Elle akış -> NOT RUN.
+- Sapmalar ve notlar: Kodu yeniden gönder düğmesi yok (şartnamede istenmedi); kod gelmezse kullanıcı girişi baştan dener. Sayfa yenilenirse state kaybolur ve `/login`e döner.
+
+### 2026-12-29 — Aşama 13
+- Yapılanlar: Ayarlar'a "Security" bölümü (şifre değiştirme: kod gönder -> mevcut şifre + kod + yeni şifre; e-posta değiştirme: yeni adres + şifre -> kod yeni adrese -> onay; 2FA aç/kapa, her iki yön şifre ister, durum `user.is_twofa_active`). Hesap silme modalına `is_twofa_active` iken "Send code" + kod alanı; `deleteAccount(password, code?)`. Store: `requestAccountCode`, `changePassword` (dönen token çifti `tokenStorage.set` ile yazılır, oturum düşmez), `requestEmailChange`, `confirmEmailChange` (user güncellenir), `setTwoFactor` (user güncellenir). Hata mesajları `normalizeError`dan (400 INVALID_PASSWORD/INVALID_CODE, 429, 422) gösterilir; 'oturum doldu' yok.
+- Dosyalar: `Nova-AI-Frontend/src/pages/SettingsPage.tsx`, `src/store/useAppStore.ts`.
+- Doğrulama: `npm run build` -> PASSED. Elle akışlar -> NOT RUN.
+- Sapmalar ve notlar: Güvenlik kartları SettingsPage içinde (`SecuritySection`, `useAction`, `Field`); ayrı dosya açılmadı. Yeni şifre <8 karakterse istemci tarafında engellenir. Test altyapısı yok, test eklenmedi.
+
+### 2026-12-29 — Debug
+Frontend code-review: LOW-001 Ayarlar'da şifre/e-posta onayı ve hesap silme kod uzunluğu 8 değilse istek atılmaz. LOW-002 e-posta kod adımına "Change address" düğmesi. LOW-003 `/verify` e-posta boşken gönderilmez. LOW-004 silme modalı açılırken `/users/me` tazelenir. LOW-005 resend 429'da da geri sayım başlar. Nit: App.tsx boşluk, `login` yalnızca `twofa_required`a bakar (token yoksa hata), `Nova-AI-Frontend/.gitignore` (`.ts-build/`). Dosyalar: `SettingsPage.tsx`, `VerifyEmailPage.tsx`, `App.tsx`, `useAppStore.ts`, `.gitignore`. Doğrulama: `npm run build` PASSED.
+
+### 2026-12-29 — Debug (güvenlik)
+SEC-06: `Settings.is_development` (açık ENVIRONMENT=development); loglama seviyesi ve /docs buna bağlandı, groq/httpcore INFO. SEC-10: `CacheService` tüm Redis log satırlarında yalnızca anahtar öneki + hata tipi. SEC-03: oturum içi kod isteği `auth:quota:user:{id}` kovasında (`enforce_user_quota`). SEC-07: 2FA aç/kapa bildirim maili (`send_twofa_changed`). Dosyalar: config.py, core/logging.py, main.py, cache_service.py, verification_code_service.py, account_service.py, mail_service.py, api/users.py, tests/test_review_fixes.py. Tam pytest yeşil (bir koşuda mevcut test_mail_notifications'taki rastgele e-posta/rakam regex'i flaky çıktı). Bırakılanlar: SEC-01, 02, 04, 05, 08, 09.
+
+### 2026-12-29 — Debug (son review)
+CR-01: `request_email_change` artık kullanıcı kovasını da tüketiyor (`enforce_user_quota`, 409 kontrolünden sonra). CR-02: `set_twofa` durum aynıysa mail/yazım yapmadan döner. CR-03: kullanıcı kovası 429 mesajı nötr ("Too many code requests. Try again later."). CR-04: `main.docs_urls(settings)` saf fonksiyon, iki dal test edildi. Flaky: `unique_email` rakamsız, `assert_no_code_in_notices` (conftest) gerçek kodları arar, e-posta adreslerini çıkarıp `\d{6,}` kontrolü yapar. Dosyalar: account_service.py, verification_code_service.py, main.py, tests/conftest.py, test_mail_notifications.py, test_review_fixes.py. Doğrulama: `python -m pytest -q` 171 passed.

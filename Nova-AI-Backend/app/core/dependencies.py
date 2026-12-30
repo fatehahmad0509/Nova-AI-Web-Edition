@@ -4,7 +4,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccountBlockedError, UnauthorizedError
-from app.core.jwt import TokenError, TokenType, decode_token
+from app.core.jwt import TokenError, TokenType, decode_token, issued_before
 from app.db.session import get_db
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
@@ -43,5 +43,9 @@ async def get_current_user(
 
     if user.is_blocked:
         raise AccountBlockedError()
+
+    # Access tokens live 24h, so a password change must revoke them here too.
+    if issued_before(payload, user.password_changed_at):
+        raise UnauthorizedError("Session ended by a password change")
 
     return user

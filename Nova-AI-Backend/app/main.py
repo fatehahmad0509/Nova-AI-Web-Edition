@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api import auth, chat, users
 from app.config import settings
+from app.core.access_log import AccessLogMiddleware
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
 from app.db.session import engine
@@ -58,8 +59,15 @@ setup_logging()
 logger = get_logger(__name__)
 
 
+def check_mail_config(dev_console: bool, brevo_api_key: str) -> None:
+    # Fail closed: only an explicit ENVIRONMENT=development (see Settings.dev_mail_console) may skip the key.
+    if not dev_console and not brevo_api_key:
+        raise RuntimeError("BREVO_API_KEY is required unless ENVIRONMENT=development is set explicitly")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_mail_config(settings.dev_mail_console, settings.brevo_api_key)
     logger.info("Nova AI backend starting up (environment=%s)", settings.environment)
     retention_task = asyncio.create_task(run_token_usage_retention_loop())
     yield
@@ -72,7 +80,15 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-_is_production = settings.environment.lower() == "production"
+def docs_urls(s) -> dict:
+    # Docs only on an explicit ENVIRONMENT=development; unset or any other value fails closed.
+    on = s.is_development
+    return {
+        "docs_url": "/docs" if on else None,
+        "redoc_url": "/redoc" if on else None,
+        "openapi_url": "/openapi.json" if on else None,
+    }
+
 
 app = FastAPI(
     title="Nova AI",
@@ -80,11 +96,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
     servers=[{"url": settings.backend_url, "description": settings.environment}],
-    # Swagger UI / ReDoc / OpenAPI schema is disabled in production;
-    # only accessible in development and other environments.
-    docs_url=None if _is_production else "/docs",
-    redoc_url=None if _is_production else "/redoc",
-    openapi_url=None if _is_production else "/openapi.json",
+    **docs_urls(settings),
 )
 
 app.add_middleware(SecurityHeadersMiddleware)
@@ -96,6 +108,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Added last = outermost, so it also logs requests CORS answers (preflight) and the final status.
+app.add_middleware(AccessLogMiddleware)
 
 register_exception_handlers(app)
 

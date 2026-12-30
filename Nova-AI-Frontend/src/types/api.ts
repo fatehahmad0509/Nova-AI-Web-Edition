@@ -11,12 +11,22 @@ export interface UserRead {
    * no plan is marked as "Active" on the Settings page.
    */
   plan?: string | null;
+  is_verified: boolean;
+  is_twofa_active: boolean;
 }
 
 export interface TokenResponse {
   access_token: string;
   refresh_token: string;
   token_type: string;
+}
+
+/** /auth/login: tokens are null and twofa_required is true when 2FA is enabled. */
+export interface LoginResponse {
+  access_token?: string | null;
+  refresh_token?: string | null;
+  token_type: string;
+  twofa_required: boolean;
 }
 
 export interface AccessTokenResponse {
@@ -120,5 +130,7 @@ export interface HTTPValidationError {
 export interface ApiErrorShape {
   status?: number;
   message: string;
+  /** Backend machine code, e.g. "ACCOUNT_BLOCKED", "EMAIL_NOT_VERIFIED", "INVALID_CODE". */
+  error?: string;
   fieldErrors?: Record<string, string>;
 }

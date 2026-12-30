@@ -27,10 +27,17 @@ export default function LoginPage() {
     setFieldErrors({});
     setIsSubmitting(true);
     try {
-      await login(email, password);
+      if (await login(email, password)) {
+        navigate("/login/2fa", { state: { email, from: location.state?.from } });
+        return;
+      }
       navigate(location.state?.from?.pathname || "/", { replace: true });
     } catch (err) {
       const apiErr = err as ApiErrorShape;
+      if (apiErr.error === "EMAIL_NOT_VERIFIED") {
+        navigate("/verify", { state: { email } });
+        return;
+      }
       setFormError(apiErr.message);
       setFieldErrors(apiErr.fieldErrors || {});
     } finally {
@@ -119,6 +126,11 @@ export default function LoginPage() {
                 {fieldErrors.password}
               </p>
             )}
+            <div className="mt-2 text-right">
+              <Link to="/forgot-password" className="text-xs font-medium text-accent-light hover:underline">
+                Forgot password?
+              </Link>
+            </div>
           </div>
 
           <button
