@@ -6,6 +6,7 @@ Pure ASGI (not BaseHTTPMiddleware) so streaming responses and background tasks
 are untouched. Query strings are never logged: they can carry codes/tokens.
 """
 import time
+from urllib.parse import quote
 
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -42,8 +43,8 @@ class AccessLogMiddleware:
             logger.info(
                 "%s %s %d %.1fms ip=%s",
                 scope["method"],
-                scope["path"],
+                quote(scope["path"]),  # uvicorn decodes %0A in the path; escape to stop log-line injection
                 status,
                 (time.perf_counter() - start) * 1000,
-                client_ip(Request(scope)),
+                quote(client_ip(Request(scope)), safe=":"),  # header value is caller-controlled; keep IPv6 colons
             )

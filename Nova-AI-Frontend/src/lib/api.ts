@@ -44,8 +44,8 @@ export const registerSessionExpiredHandler = (cb: () => void) => {
 };
 
 // Callback the app can register to show the "account suspended" screen.
-// Triggered on ANY 403 response — we deliberately never clear tokens or force
-// a logout here, since a blocked user should stay signed in and just see the
+// Triggered only by a 403 with error "ACCOUNT_BLOCKED" (see isAccountBlocked) — we
+// deliberately never clear tokens or force a logout here, since a blocked user should stay signed in and just see the
 // suspension screen instead (they can log out manually from that screen).
 let onAccountSuspended: (() => void) | null = null;
 export const registerAccountSuspendedHandler = (cb: () => void) => {

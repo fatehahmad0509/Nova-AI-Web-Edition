@@ -85,6 +85,16 @@ async def test_unhandled_exception_logged_as_500(caplog):
 
 
 @pytest.mark.asyncio
+async def test_newline_in_path_is_escaped(caplog):
+    caplog.set_level(logging.INFO, logger="app.access")
+    async with _client() as c:
+        await c.get("/x%0A2026-12-30 | INFO | app.access | POST /auth/login 200 1.0ms ip=6.6.6.6")
+    (line,) = _lines(caplog)
+    assert "\n" not in line and "\r" not in line
+    assert line.startswith("GET /x%0A2026-12-30%20%7C%20INFO")
+
+
+@pytest.mark.asyncio
 async def test_health_not_logged(caplog):
     caplog.set_level(logging.INFO, logger="app.access")
     async with _client() as c:

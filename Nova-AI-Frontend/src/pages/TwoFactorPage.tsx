@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { KeyRound, Loader2 } from "lucide-react";
 import { useAppStore } from "../store/useAppStore";
 import type { ApiErrorShape } from "../types/api";
+import { safeRedirect } from "../lib/safeRedirect";
 
 const CODE_LENGTH = 8;
 
@@ -31,7 +32,7 @@ export default function TwoFactorPage() {
     setIsSubmitting(true);
     try {
       await verifyTwoFactor(email, code);
-      navigate(location.state?.from?.pathname || "/", { replace: true });
+      navigate(safeRedirect(location.state?.from?.pathname), { replace: true });
     } catch (err) {
       const apiErr = err as ApiErrorShape;
       if (apiErr.error === "EMAIL_NOT_VERIFIED") {
