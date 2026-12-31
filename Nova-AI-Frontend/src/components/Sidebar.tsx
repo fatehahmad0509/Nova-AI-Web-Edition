@@ -129,14 +129,25 @@ export default function Sidebar() {
               return (
                 <div
                   key={c.id}
-                  className={`group flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition ${
-                    isActive ? "bg-hover text-text-heading" : "text-text-body hover:bg-hover"
+                  className={`group relative flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition ${
+                    isActive
+                      ? "bg-accent/20 font-medium text-text-heading ring-1 ring-inset ring-accent/40"
+                      : "text-text-body hover:bg-hover"
                   }`}
                 >
-                  <MessageSquare className="h-4 w-4 shrink-0 text-text-secondary" />
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-accent"
+                    />
+                  )}
+                  <MessageSquare
+                    className={`h-4 w-4 shrink-0 ${isActive ? "text-accent-light" : "text-text-secondary"}`}
+                  />
                   <Link
                     to={`/chat/${c.id}`}
                     onClick={() => setSidebarOpen(false)}
+                    aria-current={isActive ? "page" : undefined}
                     className="flex-1 truncate"
                     title={c.title}
                   >
