@@ -32,7 +32,7 @@ def _create_token(subject: str, token_type: TokenType, expires_delta: timedelta)
 
 
 def create_access_token(user_id: str) -> str:
-    """Create a short-lived access token (default 1 day)."""
+    """Create a short-lived access token (default 30 minutes)."""
     return _create_token(
         user_id,
         TokenType.ACCESS,

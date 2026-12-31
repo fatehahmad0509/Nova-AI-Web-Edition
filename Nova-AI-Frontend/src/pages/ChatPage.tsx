@@ -91,6 +91,8 @@ export default function ChatPage() {
     }
   };
 
+  // Sending while the conversation is still loading (or failed to load) would orphan the reply.
+  const viewNotLoaded = !!conversationId && currentConversation?.id !== conversationId;
   const showEmptyState = !conversationId && !currentConversation?.messages.length;
 
   return (
@@ -211,7 +213,7 @@ export default function ChatPage() {
 
         <div className="border-t border-border bg-bg-main px-4 py-3">
           <div className="mx-auto max-w-3xl">
-            <ChatInput onSend={handleSend} isSending={isSending} />
+            <ChatInput onSend={handleSend} isSending={isSending || viewNotLoaded} />
             <p className="mt-2 text-center text-xs text-text-secondary">
               Nova can make mistakes. We recommend verifying important information.
             </p>

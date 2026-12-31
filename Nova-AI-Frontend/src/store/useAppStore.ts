@@ -72,7 +72,8 @@ interface AppState {
   logout: () => Promise<void>;
   fetchConversations: () => Promise<void>;
   fetchConversation: (id: string) => Promise<void>;
-  sendMessage: (args: SendMessageArgs) => Promise<string>;
+  /** Resolves to the conversation id, or null if the user switched conversations meanwhile. */
+  sendMessage: (args: SendMessageArgs) => Promise<string | null>;
   deleteConversation: (id: string) => Promise<void>;
   updateProfileDetails: (details: string) => Promise<void>;
   fetchMemories: () => Promise<void>;
@@ -96,6 +97,10 @@ interface AppState {
 
 /** Latest-request-wins guard for fetchConversation; bumped by every fetch and by clearCurrentConversation. */
 let conversationRequestId = 0;
+/** Latest-send-wins guard so an abandoned send cannot reset isSending of a newer one. */
+let sendRequestId = 0;
+/** Conversation the user is currently viewing/loading; null on "/" or after clearCurrentConversation. */
+let viewConversationId: string | null = null;
 
 /** Everything tied to a signed-in session; shared by logout, deleteAccount and session expiry. */
 export const signedOutState = {
@@ -283,7 +288,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   fetchConversation: async (id: string) => {
     const token = ++conversationRequestId;
-    set({ isLoadingConversation: true, currentConversation: null, conversationError: null });
+    viewConversationId = id;
+    // Leaving the view also drops the "sending" indicator of any request still in flight elsewhere.
+    set({
+      isLoadingConversation: true,
+      currentConversation: null,
+      conversationError: null,
+      isSending: false,
+      isAnalyzingImage: false,
+    });
     try {
       const { data } = await api.get<ConversationDetailRead>(`/chat/conversations/${id}`);
       if (token !== conversationRequestId) return;
@@ -323,13 +336,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       currentConversation: existing
         ? { ...existing, messages: [...existing.messages, optimisticUserMessage] }
         : {
-            id: "pending",
+            // Real id when known, so ChatPage's load effect does not refetch and drop this turn.
+            id: conversationId ?? "pending",
             title: "New Conversation",
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             messages: [optimisticUserMessage],
           },
     });
+
+    // View/send tokens: any view change bumps conversationRequestId, so a mismatch
+    // means the user left this conversation while the request was in flight.
+    const viewToken = conversationRequestId;
+    const sendToken = ++sendRequestId;
 
     try {
       const { data } = await api.post<ChatResponse>("/chat", {
@@ -338,6 +357,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         image_base64: imageBase64 ?? null,
         image_mime_type: imageMimeType ?? null,
       });
+
+      if (viewToken !== conversationRequestId) {
+        // The reply is saved server-side; refresh the sidebar, and the view if the user is back on this conversation.
+        get().fetchConversations();
+        if (viewConversationId === data.conversation_id) get().fetchConversation(data.conversation_id);
+        return null;
+      }
 
       set((state) => {
         const base = state.currentConversation;
@@ -369,6 +395,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       // and surface an error (e.g. daily token limit reached) so the
       // person knows what happened instead of the request failing silently.
       const normalized = err as ApiErrorShape;
+      // User already left: the optimistic bubble and the banner belong to a view that is gone.
+      if (viewToken !== conversationRequestId) throw normalized;
       set((state) => {
         const base = state.currentConversation;
         if (!base) return { sendError: normalized?.message || "Failed to send message." };
@@ -381,7 +409,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       throw normalized;
     } finally {
-      set({ isSending: false, isAnalyzingImage: false });
+      // A newer send owns the flags now; don't clear them from under it.
+      if (sendToken === sendRequestId) set({ isSending: false, isAnalyzingImage: false });
     }
   },
 
@@ -505,7 +534,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   clearCurrentConversation: () => {
     conversationRequestId++; // invalidate any in-flight fetchConversation
-    set({ currentConversation: null, conversationError: null, isLoadingConversation: false });
+    viewConversationId = null;
+    set({
+      currentConversation: null,
+      conversationError: null,
+      isLoadingConversation: false,
+      isSending: false,
+      isAnalyzingImage: false,
+    });
   },
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   setTheme: (theme) => {
