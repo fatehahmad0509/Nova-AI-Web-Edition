@@ -94,7 +94,7 @@ export default function ChatPage() {
   const showEmptyState = !conversationId && !currentConversation?.messages.length;
 
   return (
-    <div className="flex h-screen bg-bg-main">
+    <div className="flex h-screen overflow-clip bg-bg-main">
       <Sidebar />
 
       <div className="relative flex min-w-0 flex-1 flex-col">

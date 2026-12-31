@@ -130,7 +130,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="flex h-screen bg-bg-main">
+    <div className="flex h-screen overflow-clip bg-bg-main">
       <Sidebar />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
