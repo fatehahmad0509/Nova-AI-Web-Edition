@@ -196,14 +196,9 @@ export function normalizeError(error: unknown): ApiErrorShape {
     }
 
     if (status === 429) {
-      // The /chat endpoint returns 429 specifically when the user has used up
-      // their daily token quota — surface that as a dedicated message instead
-      // of the generic "too many requests" one.
-      if (url?.includes("/chat") && !url.includes("/chat/conversations")) {
-        return {
-          status,
-          message: "Daily Usage Limit Reached! Please Try Again Tomorrow.",
-        };
+      // Only the daily token quota gets the dedicated message; the per-minute limiter's 429 falls through to the server text.
+      if (code === "TOKEN_LIMIT_EXCEEDED") {
+        return { status, error: code, message: "Daily Usage Limit Reached! Please Try Again Tomorrow." };
       }
       // Other endpoints (e.g. /users/me/code) send their own message; an hourly quota needs it, not "wait a moment".
       const serverMessage = (error.response.data as { message?: string } | undefined)?.message;

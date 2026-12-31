@@ -262,6 +262,65 @@ async def test_token_limit_leaves_no_conversation(client, unique_email, monkeypa
     assert await _db_counts(client) == (0, 0)
 
 
+async def test_failing_cleanup_does_not_replace_the_groq_502(client, unique_email, monkeypatch):
+    from app.main import app
+    from app.repositories.message_repository import MessageRepository
+    from app.services.groq_service import GroqServiceError, get_groq_service
+    from tests.conftest import FakeGroqService
+
+    class Boom(FakeGroqService):
+        async def generate_reply(self, *a, **k):
+            raise GroqServiceError("x")
+
+    async def broken_delete(self, message):
+        raise RuntimeError("InFailedSqlTransaction")
+
+    headers = await _auth_headers(client, unique_email)
+    monkeypatch.setattr(MessageRepository, "delete", broken_delete)
+    try:
+        app.dependency_overrides[get_groq_service] = lambda: Boom()
+        r = await client.post("/chat", json={"message": "hi"}, headers=headers)
+    finally:
+        app.dependency_overrides[get_groq_service] = lambda: FakeGroqService()
+    assert r.status_code == 502
+
+
+async def test_usage_record_failure_still_returns_groq_502_and_rolls_back(client, unique_email, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.main import app
+    from app.repositories.memory_repository import MemoryRepository
+    from app.services.groq_service import GroqServiceError, get_groq_service
+    from app.services.token_service import TokenService
+    from tests.conftest import FakeGroqService
+
+    class Boom(FakeGroqService):
+        async def generate_reply(self, *a, **k):
+            raise GroqServiceError("x", prompt_tokens=10)
+
+    async def broken_record_usage(self, *a, **k):
+        raise SQLAlchemyError("db down")
+
+    rollbacks = []
+    real_rollback = MemoryRepository.rollback
+
+    async def counting_rollback(self):
+        rollbacks.append(1)
+        await real_rollback(self)
+
+    headers = await _auth_headers(client, unique_email)
+    monkeypatch.setattr(TokenService, "record_usage", broken_record_usage)
+    monkeypatch.setattr(MemoryRepository, "rollback", counting_rollback)
+    try:
+        app.dependency_overrides[get_groq_service] = lambda: Boom()
+        r = await client.post("/chat", json={"message": "hi"}, headers=headers)
+    finally:
+        app.dependency_overrides[get_groq_service] = lambda: FakeGroqService()
+    assert r.status_code == 502
+    assert rollbacks  # the record_usage failure branch really ran
+    assert await _db_counts(client) == (0, 0)
+
+
 async def test_groq_failure_rolls_back_turn(client, unique_email):
     from app.main import app
     from app.services.groq_service import GroqServiceError, get_groq_service

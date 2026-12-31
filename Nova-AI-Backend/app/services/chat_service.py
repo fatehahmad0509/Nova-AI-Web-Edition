@@ -254,6 +254,9 @@ class ChatService:
                     await memory_repo.rollback()  # an aborted transaction would fail every later statement
                     return {"error": "save failed"}
 
+        # Plain values: a rollback in the failure path expires ORM objects, and reading them then would raise MissingGreenlet.
+        conv_id = conversation.id
+        uid = user.id
         try:
             reply = await self._groq.generate_reply(
                 history_for_llm,
@@ -274,17 +277,26 @@ class ChatService:
             if exc.prompt_tokens or exc.completion_tokens or exc.search_count:
                 try:
                     await self._tokens.record_usage(
-                        user.id, exc.prompt_tokens, exc.completion_tokens, exc.search_count
+                        uid, exc.prompt_tokens, exc.completion_tokens, exc.search_count
                     )
                 except Exception as usage_exc:
                     # type only; keeps the original GroqServiceError as the one that propagates
                     logger.error("Usage record failed: %s", type(usage_exc).__name__)
-            logger.error("Groq generation failed for conversation_id=%s", conversation.id)
+                    try:
+                        # A failed statement leaves Postgres' transaction aborted; the cleanup below would fail too.
+                        await self._memory_repo.rollback()
+                    except Exception as rollback_exc:
+                        logger.error("Session rollback failed: %s", type(rollback_exc).__name__)
+            logger.error("Groq generation failed for conversation_id=%s", conv_id)
             # Undo the turn so the DB holds no unanswered user message / empty conversation.
-            await self._messages.delete(user_message)
-            if is_new_conversation:
-                await self._conversations.delete(conversation)
-            await self._invalidate(user.id, conversation.id)
+            # Cleanup must never replace the GroqServiceError (502) that is propagating.
+            try:
+                await self._messages.delete(user_message)
+                if is_new_conversation:
+                    await self._conversations.delete(conversation)
+            except Exception as cleanup_exc:
+                logger.error("Turn rollback failed: %s", type(cleanup_exc).__name__)
+            await self._invalidate(uid, conv_id)
             raise
 
         await self._tokens.record_usage(

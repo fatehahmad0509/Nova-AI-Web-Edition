@@ -101,6 +101,8 @@ let conversationRequestId = 0;
 let sendRequestId = 0;
 /** Conversation the user is currently viewing/loading; null on "/" or after clearCurrentConversation. */
 let viewConversationId: string | null = null;
+/** Conversations with a send still in flight; keeps the lock when the user returns to one. */
+const inFlightSends = new Set<string>();
 
 /** Everything tied to a signed-in session; shared by logout, deleteAccount and session expiry. */
 export const signedOutState = {
@@ -294,7 +296,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isLoadingConversation: true,
       currentConversation: null,
       conversationError: null,
-      isSending: false,
+      isSending: inFlightSends.has(id),
       isAnalyzingImage: false,
     });
     try {
@@ -345,9 +347,14 @@ export const useAppStore = create<AppState>((set, get) => ({
           },
     });
 
-    // View/send tokens: any view change bumps conversationRequestId, so a mismatch
-    // means the user left this conversation while the request was in flight.
+    // "Left" is judged by the conversation being viewed, not by a fetch counter,
+    // so the store's own refetches cannot make a live send look abandoned.
+    const sentFor = conversationId ?? null;
+    if (sentFor) inFlightSends.add(sentFor);
+    // A new chat has no id yet, so any fetch/clear since the send (counter bump) means the user left.
     const viewToken = conversationRequestId;
+    const hasLeft = () =>
+      sentFor === null ? viewToken !== conversationRequestId : viewConversationId !== sentFor;
     const sendToken = ++sendRequestId;
 
     try {
@@ -358,11 +365,18 @@ export const useAppStore = create<AppState>((set, get) => ({
         image_mime_type: imageMimeType ?? null,
       });
 
-      if (viewToken !== conversationRequestId) {
-        // The reply is saved server-side; refresh the sidebar, and the view if the user is back on this conversation.
+      if (hasLeft()) {
+        // The reply is saved server-side; the user will see it when they open the conversation.
         get().fetchConversations();
-        if (viewConversationId === data.conversation_id) get().fetchConversation(data.conversation_id);
         return null;
+      }
+
+      // Back on this conversation via a fresh load: that snapshot may lack the reply (or already hold
+      // the user message), so merging would duplicate or drop it. Reload instead; this also drops stale GETs.
+      if (!get().currentConversation?.messages.some((m) => m.id === optimisticUserMessage.id)) {
+        get().fetchConversation(data.conversation_id);
+        get().fetchConversations();
+        return data.conversation_id;
       }
 
       set((state) => {
@@ -385,6 +399,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         };
       });
 
+      viewConversationId = data.conversation_id; // a new chat is now the viewed conversation
       // Refresh sidebar conversation list so title/order stays current.
       get().fetchConversations();
 
@@ -395,8 +410,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       // and surface an error (e.g. daily token limit reached) so the
       // person knows what happened instead of the request failing silently.
       const normalized = err as ApiErrorShape;
-      // User already left: the optimistic bubble and the banner belong to a view that is gone.
-      if (viewToken !== conversationRequestId) throw normalized;
+      // User already left: keep the banner (limit errors must surface) but there is no bubble to drop.
+      if (hasLeft()) {
+        set({ sendError: normalized?.message || "Failed to send message." });
+        throw normalized;
+      }
       set((state) => {
         const base = state.currentConversation;
         if (!base) return { sendError: normalized?.message || "Failed to send message." };
@@ -409,8 +427,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       throw normalized;
     } finally {
-      // A newer send owns the flags now; don't clear them from under it.
-      if (sendToken === sendRequestId) set({ isSending: false, isAnalyzingImage: false });
+      if (sentFor) inFlightSends.delete(sentFor);
+      // A newer send owns the flags now; don't clear them from under it. On a conversation view the lock is exact.
+      if (sendToken === sendRequestId || viewConversationId !== null) {
+        set({
+          isSending: viewConversationId !== null && inFlightSends.has(viewConversationId),
+          isAnalyzingImage: false,
+        });
+      }
     }
   },
 
