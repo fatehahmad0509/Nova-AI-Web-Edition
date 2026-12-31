@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { useAppStore } from "./store/useAppStore";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useAppStore, signedOutState } from "./store/useAppStore";
 import { registerSessionExpiredHandler, registerAccountSuspendedHandler, api } from "./lib/api";
 import ProtectedRoute from "./components/ProtectedRoute";
 import LoginPage from "./pages/LoginPage";
@@ -17,7 +17,6 @@ export default function App() {
   const theme = useAppStore((s) => s.theme);
   const accountSuspended = useAppStore((s) => s.accountSuspended);
   const setAccountSuspended = useAppStore((s) => s.setAccountSuspended);
-  const navigate = useNavigate();
 
   useEffect(() => {
     // App Initializer: liveness check (section 7, /health) + auth bootstrap.
@@ -29,12 +28,14 @@ export default function App() {
 
   useEffect(() => {
     registerSessionExpiredHandler(() => {
-      navigate("/login", { replace: true });
+      // ProtectedRoute then redirects to /login with the current page as `from`;
+      // an explicit navigate here would drop it. Repeated 401s just re-set the same state.
+      useAppStore.setState(signedOutState);
     });
     registerAccountSuspendedHandler(() => {
       setAccountSuspended(true);
     });
-  }, [navigate, setAccountSuspended]);
+  }, [setAccountSuspended]);
 
   // Only "light" and "dark" exist now — dark is the default, .light overrides
   // the CSS variables defined in index.css.

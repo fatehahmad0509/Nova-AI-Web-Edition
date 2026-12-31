@@ -97,6 +97,17 @@ interface AppState {
 /** Latest-request-wins guard for fetchConversation; bumped by every fetch and by clearCurrentConversation. */
 let conversationRequestId = 0;
 
+/** Everything tied to a signed-in session; shared by logout, deleteAccount and session expiry. */
+export const signedOutState = {
+  user: null,
+  conversations: [],
+  conversationsInitialized: false,
+  currentConversation: null,
+  memories: [],
+  memoryLimits: null,
+  usage: null,
+} satisfies Partial<AppState>;
+
 export const useAppStore = create<AppState>((set, get) => ({
   user: null,
   isAuthReady: false,
@@ -256,14 +267,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // Ignore network/errors on logout — clear client state regardless.
     } finally {
       tokenStorage.clear();
-      set({
-        user: null,
-        conversations: [],
-        conversationsInitialized: false,
-        currentConversation: null,
-        memories: [],
-        memoryLimits: null,
-      });
+      set(signedOutState);
     }
   },
 
@@ -447,7 +451,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     // Timeout so a hung request cannot keep the delete dialog locked forever.
     await api.delete("/users/me", { data: { password, code }, timeout: 30000 });
     tokenStorage.clear();
-    set({ user: null, conversations: [], currentConversation: null, memories: [], memoryLimits: null });
+    set(signedOutState);
   },
 
   requestAccountCode: async (purpose) => {
