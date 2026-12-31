@@ -9,7 +9,7 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.user import User
 from app.repositories.message_repository import MessageRepository
-from tests.conftest import FakeGroqService
+from tests.conftest import FakeGroqService, delete_account
 from tests.test_chat import _auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -89,7 +89,7 @@ async def test_deleted_account_not_visible(client, unique_email):
     user_id = await _user_id(client, unique_email)
     assert await _search(client, user_id, "pineapple")
 
-    response = await client.request("DELETE", "/users/me", json={"password": "SuperSecret123"}, headers=headers)
+    response = await delete_account(client, unique_email, headers)
     assert response.status_code == 200
 
     assert await _search(client, user_id, "pineapple") == []

@@ -1,7 +1,7 @@
 """Business logic for account deletion and in-session credential changes."""
 from fastapi import BackgroundTasks
 
-from app.core.exceptions import ConflictError, InvalidCodeError, InvalidPasswordError
+from app.core.exceptions import ConflictError, InvalidPasswordError
 from app.core.jwt import create_access_token, create_refresh_token
 from app.core.logging import get_logger
 from app.core.security import hash_password, verify_password
@@ -110,13 +110,10 @@ class AccountService:
         background.add_task(self._mail.send_twofa_changed, user.email, enabled)
         return user
 
-    async def delete_account(self, user: User, current_password: str, code: str | None = None) -> None:
-        """Verify the password (and the mailed code when 2FA is on), then delete the account."""
+    async def delete_account(self, user: User, current_password: str, code: str) -> None:
+        """Verify the password and the mailed code (always, with or without 2FA), then delete the account."""
         await self._check_current_password(user, current_password)
-        if user.is_twofa_active:
-            if not code:
-                raise InvalidCodeError()
-            await self._codes.verify(str(user.id), CodePurpose.DELETE, code)
+        await self._codes.verify(str(user.id), CodePurpose.DELETE, code)
 
         conversations = await self._conversations.list_for_user(user.id)
         for conversation in conversations:

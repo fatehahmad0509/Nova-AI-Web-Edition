@@ -139,7 +139,7 @@ async def test_toggle_twofa_needs_password_both_ways(client, unique_email):
 async def test_delete_with_twofa_needs_code_and_keeps_account_otherwise(client, unique_email):
     access = await _account(client, unique_email)
     r = await client.request("DELETE", "/users/me", json={"password": PW}, headers=_h(access))
-    assert (r.status_code, r.json()["error"]) == (400, "INVALID_CODE")
+    assert r.status_code == 422
     r = await client.request("DELETE", "/users/me", json={"password": PW, "code": "12345678"}, headers=_h(access))
     assert (r.status_code, r.json()["error"]) == (400, "INVALID_CODE")
     assert (await client.get("/users/me", headers=_h(access))).status_code == 200

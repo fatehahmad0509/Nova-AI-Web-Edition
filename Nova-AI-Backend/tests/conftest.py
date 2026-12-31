@@ -189,6 +189,16 @@ async def register_verified(client: AsyncClient, email: str, password: str = "Su
     return response
 
 
+async def delete_account(client: AsyncClient, email: str, headers: dict, password: str = "SuperSecret123"):
+    """Delete the account the way the UI does: mail a DELETE code, then send it with the password."""
+    import re
+
+    assert (await client.post("/users/me/code", json={"purpose": "delete"}, headers=headers)).status_code == 204
+    html = [m for m in client.fake_mail.sent if m["to"] == email.lower()][-1]["html"]
+    code = re.search(r"<b>(\d{8})</b>", html).group(1)
+    return await client.request("DELETE", "/users/me", json={"password": password, "code": code}, headers=headers)
+
+
 async def set_user_field(client: AsyncClient, email: str, **fields) -> None:
     """Directly update columns on a user row (bypassing the API).
 

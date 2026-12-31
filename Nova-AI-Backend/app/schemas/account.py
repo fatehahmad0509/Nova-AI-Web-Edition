@@ -6,7 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 class DeleteAccountRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
-    code: str | None = Field(default=None, max_length=16)
+    code: str = Field(min_length=1, max_length=16)
 
 
 class TwoFactorToggleRequest(BaseModel):

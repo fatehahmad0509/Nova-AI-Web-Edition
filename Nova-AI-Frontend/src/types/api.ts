@@ -93,6 +93,7 @@ export interface UsageRead {
 
 export interface DeleteAccountRequest {
   password: string;
+  code: string;
 }
 
 export interface LoginRequest {

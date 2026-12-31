@@ -196,7 +196,9 @@ export function normalizeError(error: unknown): ApiErrorShape {
           message: "Daily Usage Limit Reached! Please Try Again Tomorrow.",
         };
       }
-      return { status, message: "Too many requests sent. Please wait a moment and try again." };
+      // Other endpoints (e.g. /users/me/code) send their own message; an hourly quota needs it, not "wait a moment".
+      const serverMessage = (error.response.data as { message?: string } | undefined)?.message;
+      return { status, message: serverMessage || "Too many requests sent. Please wait a moment and try again." };
     }
 
     if (status && status >= 500) {

@@ -79,7 +79,7 @@ interface AppState {
   addMemory: (content: string) => Promise<void>;
   updateMemory: (id: number, content: string) => Promise<void>;
   deleteMemory: (id: number) => Promise<void>;
-  deleteAccount: (password: string, code?: string) => Promise<void>;
+  deleteAccount: (password: string, code: string) => Promise<void>;
   requestAccountCode: (purpose: "password" | "delete") => Promise<void>;
   changePassword: (currentPassword: string, code: string, newPassword: string) => Promise<void>;
   requestEmailChange: (newEmail: string, currentPassword: string) => Promise<void>;
@@ -443,8 +443,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({ memories: state.memories.filter((m) => m.id !== id) }));
   },
 
-  deleteAccount: async (password: string, code?: string) => {
-    await api.delete("/users/me", { data: { password, code: code || undefined } });
+  deleteAccount: async (password: string, code: string) => {
+    // Timeout so a hung request cannot keep the delete dialog locked forever.
+    await api.delete("/users/me", { data: { password, code }, timeout: 30000 });
     tokenStorage.clear();
     set({ user: null, conversations: [], currentConversation: null, memories: [], memoryLimits: null });
   },

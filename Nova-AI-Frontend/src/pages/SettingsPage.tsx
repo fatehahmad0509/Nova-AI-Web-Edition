@@ -15,8 +15,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api } from "../lib/api";
-import type { UserRead } from "../types/api";
 import { useAppStore } from "../store/useAppStore";
 import ConfirmModal from "../components/ConfirmModal";
 import { SidebarToggleButton } from "../components/Sidebar";
@@ -109,18 +107,23 @@ export default function SettingsPage() {
       setDeleteError("Enter your password to continue.");
       return;
     }
-    if (user?.is_twofa_active && deleteCode.length !== 8) {
+    if (deleteCode.length !== 8) {
       setDeleteError("Enter the 8-digit code sent to your email.");
       return;
     }
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      await deleteAccount(password, user?.is_twofa_active ? deleteCode : undefined);
+      await deleteAccount(password, deleteCode);
       navigate("/login", { replace: true });
     } catch (err) {
-      const message = (err as { message?: string })?.message || "Could not delete account.";
-      setDeleteError(message);
+      const { status, message } = err as { status?: number; message?: string };
+      // No HTTP status = timeout/network failure: the server may have finished the deletion.
+      setDeleteError(
+        status === undefined
+          ? "We could not confirm whether your account was deleted. Reload the page to check."
+          : message || "Could not delete account."
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -309,10 +312,6 @@ export default function SettingsPage() {
         open={deleteModalOpen}
         onOpenChange={(open) => {
           setDeleteModalOpen(open);
-          // 2FA may have been switched on in another tab; the store copy can be stale.
-          if (open) {
-            api.get<UserRead>("/users/me").then((r) => useAppStore.setState({ user: r.data })).catch(() => {});
-          }
           if (!open) {
             setPassword("");
             setDeleteCode("");
@@ -325,6 +324,7 @@ export default function SettingsPage() {
         confirmLabel="Delete Account"
         danger
         isLoading={isDeleting}
+        lockClose={isSendingDeleteCode}
         onConfirm={handleDeleteAccount}
       >
         <div>
@@ -337,7 +337,8 @@ export default function SettingsPage() {
               type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-border bg-bg-main py-2 pl-3 pr-10 text-sm text-text-body focus:border-danger focus:outline-none"
+              disabled={isDeleting}
+              className="w-full rounded-xl border border-border bg-bg-main py-2 pl-3 pr-10 text-sm text-text-body focus:border-danger focus:outline-none disabled:opacity-60"
               placeholder="••••••••"
             />
             <button
@@ -349,36 +350,35 @@ export default function SettingsPage() {
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
-          {user?.is_twofa_active && (
-            <div className="mt-3">
-              <label htmlFor="delete-code" className="mb-1.5 block text-sm font-medium text-text-body">
-                Email Code
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="delete-code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={8}
-                  value={deleteCode}
-                  onChange={(e) => setDeleteCode(e.target.value.replace(/\D/g, ""))}
-                  className="w-full rounded-xl border border-border bg-bg-main px-3 py-2 text-sm text-text-body focus:border-danger focus:outline-none"
-                  placeholder="8-digit code"
-                />
-                <button
-                  type="button"
-                  onClick={handleSendDeleteCode}
-                  disabled={isSendingDeleteCode}
-                  className="shrink-0 rounded-xl border border-border px-3 py-2 text-sm text-text-body hover:bg-hover disabled:opacity-60"
-                >
-                  {deleteCodeSent ? "Resend code" : "Send code"}
-                </button>
-              </div>
-              {deleteCodeSent && (
-                <p className="mt-1.5 text-xs text-text-secondary">Code sent to your email.</p>
-              )}
+          <div className="mt-3">
+            <label htmlFor="delete-code" className="mb-1.5 block text-sm font-medium text-text-body">
+              Email Code
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="delete-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                value={deleteCode}
+                onChange={(e) => setDeleteCode(e.target.value.replace(/\D/g, ""))}
+                disabled={isDeleting}
+                className="w-full rounded-xl border border-border bg-bg-main px-3 py-2 text-sm text-text-body focus:border-danger focus:outline-none disabled:opacity-60"
+                placeholder="8-digit code"
+              />
+              <button
+                type="button"
+                onClick={handleSendDeleteCode}
+                disabled={isSendingDeleteCode || isDeleting}
+                className="shrink-0 rounded-xl border border-border px-3 py-2 text-sm text-text-body hover:bg-hover disabled:opacity-60"
+              >
+                {deleteCodeSent ? "Resend code" : "Send code"}
+              </button>
             </div>
-          )}
+            {deleteCodeSent && (
+              <p className="mt-1.5 text-xs text-text-secondary">Code sent to your email.</p>
+            )}
+          </div>
           {deleteError && <p className="mt-1.5 text-xs text-danger">{deleteError}</p>}
         </div>
       </ConfirmModal>

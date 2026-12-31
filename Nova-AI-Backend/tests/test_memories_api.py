@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 
 from app.core.memory import MAX_MEMORIES, MAX_MEMORY_CHARS
 from app.models.user_memory import UserMemory
+from tests.conftest import delete_account
 from tests.test_chat import _auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -141,7 +142,7 @@ async def test_delete_account_removes_memories(client, unique_email):
     await _add(client, headers, "Likes tea")
     await _add(client, other, "Likes coffee")
 
-    response = await client.request("DELETE", "/users/me", json={"password": "SuperSecret123"}, headers=headers)
+    response = await delete_account(client, unique_email, headers)
     assert response.status_code == 200
 
     async with client.session_factory() as session:
