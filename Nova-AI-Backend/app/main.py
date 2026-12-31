@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import auth, chat, users
 from app.config import settings
 from app.core.access_log import AccessLogMiddleware
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
 from app.db.session import engine
@@ -99,6 +100,8 @@ app = FastAPI(
     **docs_urls(settings),
 )
 
+# Innermost, so its 413 still gets security and CORS headers.
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
 app.add_middleware(

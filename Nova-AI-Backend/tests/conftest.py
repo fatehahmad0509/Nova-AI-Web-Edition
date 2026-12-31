@@ -53,6 +53,15 @@ class FakeCacheService(CacheService):
             removed += (self._store.pop(key, None) is not None) + (self._counters.pop(key, None) is not None)
         return removed
 
+    async def ttl(self, key):
+        _, expires = self._counters.get(key, (0, self._now))
+        left = int(expires - self._now)
+        return left if left > 0 else None
+
+    async def get_int(self, key):
+        count, expires = self._counters.get(key, (0, self._now))
+        return count if expires > self._now else 0
+
     async def increment_with_expiry(self, key, window_seconds):
         count, expires = self._counters.get(key, (0, self._now + window_seconds))
         if expires <= self._now:
@@ -69,6 +78,7 @@ class FakeMailService(MailService):
 
     async def send(self, to_email, subject, html):
         self.sent.append({"to": to_email, "subject": subject, "html": html})
+        return True
 
 
 class FakeGroqService(GroqService):
@@ -92,6 +102,8 @@ class FakeGroqService(GroqService):
         web_search_allowed: bool = True,
         max_web_searches: int = 3,
         history_search=None,
+        memories=None,
+        save_memory=None,
     ) -> GroqReply:
         text = f"Echo: {new_user_message}"
         if image_bytes is not None:
@@ -185,6 +197,16 @@ async def register_verified(client: AsyncClient, email: str, password: str = "Su
     if response.status_code == 201:
         await set_user_field(client, email, is_verified=True)
     return response
+
+
+async def delete_account(client: AsyncClient, email: str, headers: dict, password: str = "SuperSecret123"):
+    """Delete the account the way the UI does: mail a DELETE code, then send it with the password."""
+    import re
+
+    assert (await client.post("/users/me/code", json={"purpose": "delete"}, headers=headers)).status_code == 204
+    html = [m for m in client.fake_mail.sent if m["to"] == email.lower()][-1]["html"]
+    code = re.search(r"<b>(\d{8})</b>", html).group(1)
+    return await client.request("DELETE", "/users/me", json={"password": password, "code": code}, headers=headers)
 
 
 async def set_user_field(client: AsyncClient, email: str, **fields) -> None:

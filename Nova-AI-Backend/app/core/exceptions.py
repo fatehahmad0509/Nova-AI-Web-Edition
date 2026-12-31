@@ -17,10 +17,17 @@ logger = get_logger(__name__)
 class AppError(Exception):
     """Base class for application-level errors with an HTTP status code."""
 
-    def __init__(self, message: str, status_code: int = status.HTTP_400_BAD_REQUEST, error: str = "app_error"):
+    def __init__(
+        self,
+        message: str,
+        status_code: int = status.HTTP_400_BAD_REQUEST,
+        error: str = "app_error",
+        extra: dict | None = None,
+    ):
         self.message = message
         self.status_code = status_code
         self.error = error
+        self.extra = extra  # additional top-level response fields (additive, never replaces the envelope)
         super().__init__(message)
 
 
@@ -44,8 +51,25 @@ class ConflictError(AppError):
         super().__init__(message, status.HTTP_409_CONFLICT, "conflict")
 
 
+class MemoryFullError(ConflictError):
+    def __init__(self):
+        super().__init__("Memory is full. Delete a memory to make room.")
+
+
+class MemoryDisabledError(ConflictError):
+    def __init__(self):
+        super().__init__("Memory is turned off.")
+
+
+class DuplicateMemoryError(ConflictError):
+    def __init__(self, existing_id: int):
+        self.existing_id = existing_id
+        super().__init__("This memory already exists.")
+
+
 class RateLimitError(AppError):
-    def __init__(self, message: str = "Too many requests"):
+    def __init__(self, message: str = "Too many requests", retry_after_seconds: int | None = None):
+        self.retry_after_seconds = retry_after_seconds  # internal only, not in the 429 body
         super().__init__(message, status.HTTP_429_TOO_MANY_REQUESTS, "rate_limited")
 
 
@@ -60,8 +84,15 @@ class AccountBlockedError(AppError):
 
 
 class EmailNotVerifiedError(AppError):
-    def __init__(self, message: str = "Please verify your email address first."):
-        super().__init__(message, status.HTTP_403_FORBIDDEN, "EMAIL_NOT_VERIFIED")
+    def __init__(
+        self,
+        message: str = "Please verify your email address first.",
+        code_sent: bool | None = None,
+        retry_after_seconds: int | None = None,
+    ):
+        # Login only (code_sent is None elsewhere: no extra fields, body unchanged).
+        extra = None if code_sent is None else {"code_sent": code_sent, "retry_after_seconds": retry_after_seconds}
+        super().__init__(message, status.HTTP_403_FORBIDDEN, "EMAIL_NOT_VERIFIED", extra)
 
 
 # Never 401: the frontend treats 401 as "session expired" and tries a silent refresh.
@@ -89,7 +120,7 @@ def register_exception_handlers(app) -> None:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content=_envelope(exc.message, exc.error))
+        return JSONResponse(status_code=exc.status_code, content={**(exc.extra or {}), **_envelope(exc.message, exc.error)})
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:

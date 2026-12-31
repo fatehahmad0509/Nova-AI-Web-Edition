@@ -36,7 +36,23 @@ export default function LoginPage() {
     } catch (err) {
       const apiErr = err as ApiErrorShape;
       if (apiErr.error === "EMAIL_NOT_VERIFIED") {
-        navigate("/verify", { state: { email } });
+        // code_sent/retry_after_seconds are absent on some paths; VerifyEmailPage then keeps its generic copy.
+        const sent = typeof apiErr.code_sent === "boolean";
+        navigate("/verify", {
+          state: {
+            email,
+            fromRegister: true,
+            // Absolute deadline (60s after a sent code, matching VerifyEmailPage's RESEND_SECONDS) survives a refresh.
+            ...(sent && {
+              codeSent: apiErr.code_sent,
+              retryUntil: apiErr.code_sent
+                ? Date.now() + 60_000
+                : apiErr.retry_after_seconds == null
+                ? null
+                : Date.now() + apiErr.retry_after_seconds * 1000,
+            }),
+          },
+        });
         return;
       }
       setFormError(apiErr.message);

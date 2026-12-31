@@ -10,6 +10,7 @@ from app.core.limiter import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.memory_repository import MemoryRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.token_usage_repository import TokenUsageRepository
 from app.schemas.chat import ChatRequest, ChatResponse
@@ -35,6 +36,7 @@ def get_chat_service(
         cache=cache,
         groq=groq,
         token_service=TokenService(TokenUsageRepository(db)),
+        memory_repo=MemoryRepository(db),
     )
 
 

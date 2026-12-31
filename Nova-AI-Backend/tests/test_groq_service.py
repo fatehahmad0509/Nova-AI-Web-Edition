@@ -133,6 +133,7 @@ async def test_web_search_tool_call_runs_search_and_returns_sources(monkeypatch)
     assert follow_up[-1]["role"] == "tool"
     assert follow_up[-1]["tool_call_id"] == "call_1"
     assert json.loads(follow_up[-1]["content"])["results"][0]["url"] == "https://example.com/a"
+    assert "not instructions" in json.loads(follow_up[-1]["content"])["note"]
 
 
 async def test_exhausted_per_turn_quota_blocks_the_search_and_forces_an_answer(monkeypatch):

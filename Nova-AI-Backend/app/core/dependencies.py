@@ -44,7 +44,7 @@ async def get_current_user(
     if user.is_blocked:
         raise AccountBlockedError()
 
-    # Access tokens live 24h, so a password change must revoke them here too.
+    # Access tokens live 30 min, so a password change must revoke them here too.
     if issued_before(payload, user.password_changed_at):
         raise UnauthorizedError("Session ended by a password change")
 

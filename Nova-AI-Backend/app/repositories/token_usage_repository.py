@@ -61,13 +61,15 @@ class TokenUsageRepository:
                 request_count=1,
                 search_count=search_count,
             )
-            self._db.add(usage)
             try:
+                # Savepoint: a lost INSERT race must not roll back the whole session,
+                # which would expire every loaded object (conversation, user...).
+                async with self._db.begin_nested():
+                    self._db.add(usage)
                 await self._db.commit()
             except IntegrityError:
                 # Another concurrent request inserted today's row between our
                 # UPDATE and this INSERT — add onto that row instead.
-                await self._db.rollback()
                 await self._add_to_row(
                     user_id, today, prompt_tokens, completion_tokens, total, search_count
                 )

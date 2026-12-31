@@ -84,7 +84,8 @@ async def test_unverified_account_with_twofa_still_403(client, unique_email):
     await set_user_field(client, unique_email, is_verified=False)
     r = await _login(client, unique_email)
     assert (r.status_code, r.json()["error"]) == (403, "EMAIL_NOT_VERIFIED")
-    assert client.fake_mail.sent == []
+    # a verification code, not a 2FA login code
+    assert [m["subject"] for m in client.fake_mail.sent] == ["Verify your email address"]
 
 
 async def test_blocked_account_with_twofa_login_403_and_no_mail(client, unique_email):
@@ -139,7 +140,7 @@ async def test_toggle_twofa_needs_password_both_ways(client, unique_email):
 async def test_delete_with_twofa_needs_code_and_keeps_account_otherwise(client, unique_email):
     access = await _account(client, unique_email)
     r = await client.request("DELETE", "/users/me", json={"password": PW}, headers=_h(access))
-    assert (r.status_code, r.json()["error"]) == (400, "INVALID_CODE")
+    assert r.status_code == 422
     r = await client.request("DELETE", "/users/me", json={"password": PW, "code": "12345678"}, headers=_h(access))
     assert (r.status_code, r.json()["error"]) == (400, "INVALID_CODE")
     assert (await client.get("/users/me", headers=_h(access))).status_code == 200

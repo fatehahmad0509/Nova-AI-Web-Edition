@@ -164,10 +164,19 @@ export function normalizeError(error: unknown): ApiErrorShape {
       return { status, message: "Invalid email address or password." };
     }
 
-    const code = (error.response.data as { error?: string } | undefined)?.error;
+    const body = error.response.data as
+      | { error?: string; code_sent?: boolean; retry_after_seconds?: number | null }
+      | undefined;
+    const code = body?.error;
 
     if (code === "EMAIL_NOT_VERIFIED") {
-      return { status, error: code, message: "Please verify your email address before signing in." };
+      return {
+        status,
+        error: code,
+        code_sent: body?.code_sent,
+        retry_after_seconds: body?.retry_after_seconds,
+        message: "Please verify your email address before signing in.",
+      };
     }
 
     if (code === "INVALID_CODE") {
@@ -187,16 +196,13 @@ export function normalizeError(error: unknown): ApiErrorShape {
     }
 
     if (status === 429) {
-      // The /chat endpoint returns 429 specifically when the user has used up
-      // their daily token quota — surface that as a dedicated message instead
-      // of the generic "too many requests" one.
-      if (url?.includes("/chat") && !url.includes("/chat/conversations")) {
-        return {
-          status,
-          message: "Daily Usage Limit Reached! Please Try Again Tomorrow.",
-        };
+      // Only the daily token quota gets the dedicated message; the per-minute limiter's 429 falls through to the server text.
+      if (code === "TOKEN_LIMIT_EXCEEDED") {
+        return { status, error: code, message: "Daily Usage Limit Reached! Please Try Again Tomorrow." };
       }
-      return { status, message: "Too many requests sent. Please wait a moment and try again." };
+      // Other endpoints (e.g. /users/me/code) send their own message; an hourly quota needs it, not "wait a moment".
+      const serverMessage = (error.response.data as { message?: string } | undefined)?.message;
+      return { status, message: serverMessage || "Too many requests sent. Please wait a moment and try again." };
     }
 
     if (status && status >= 500) {

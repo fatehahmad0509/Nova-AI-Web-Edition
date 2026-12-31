@@ -89,6 +89,7 @@ Nova-AI-Backend/
 The project uses `pytest` with `pytest-asyncio`. To run tests locally:
 
 ```bash
+pip install --require-hashes -r requirements.txt
 pip install -r requirements-dev.txt
 pytest
 ```

@@ -6,6 +6,9 @@ interface ChatInputProps {
   isSending: boolean;
 }
 
+// Must match the backend allow-list (app/utils/image_input.py).
+const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
 // Must match MAX_IMAGE_SIZE_MB on the backend. Rejecting here saves uploading
 // a file the backend would refuse anyway.
 const MAX_IMAGE_MB = 4;
@@ -25,8 +28,8 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
     e.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setImageError("Please select an image file.");
+    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setImageError("Please select a PNG, JPEG or WebP image.");
       return;
     }
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
@@ -105,7 +108,7 @@ export default function ChatInput({ onSend, isSending }: ChatInputProps) {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept={ACCEPTED_IMAGE_TYPES.join(",")}
           onChange={handleFileChange}
           className="hidden"
           aria-hidden="true"
