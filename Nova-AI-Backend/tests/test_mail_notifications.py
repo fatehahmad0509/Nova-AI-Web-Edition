@@ -82,12 +82,19 @@ async def test_failed_verify_2fa_sends_no_notice(client, unique_email):
 
 
 @pytest.mark.parametrize("twofa", [False, True])
-@pytest.mark.parametrize("field,error", [("is_blocked", "ACCOUNT_BLOCKED"), ("is_verified", "EMAIL_NOT_VERIFIED")])
-async def test_rejected_login_sends_no_mail(client, unique_email, field, error, twofa):
+async def test_blocked_login_sends_no_mail(client, unique_email, twofa):
     await _account(client, unique_email, twofa=twofa)
-    await set_user_field(client, unique_email, **{field: field == "is_blocked"})
+    await set_user_field(client, unique_email, is_blocked=True)
     r = await _login(client, unique_email)
-    assert (r.status_code, r.json()["error"]) == (403, error)
+    assert (r.status_code, r.json()["error"]) == (403, "ACCOUNT_BLOCKED")
+    assert client.fake_mail.sent == []
+
+
+async def test_blocked_unverified_login_sends_no_mail(client, unique_email):
+    await _account(client, unique_email)
+    await set_user_field(client, unique_email, is_blocked=True, is_verified=False)
+    r = await _login(client, unique_email)
+    assert (r.status_code, r.json()["error"]) == (403, "ACCOUNT_BLOCKED")
     assert client.fake_mail.sent == []
 
 

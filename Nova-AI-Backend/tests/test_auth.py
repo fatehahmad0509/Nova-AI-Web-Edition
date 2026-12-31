@@ -113,6 +113,70 @@ async def test_unverified_login_is_403_without_tokens(client, unique_email):
     assert "access_token" not in body
 
 
+async def test_unverified_login_mails_new_code_and_replaces_register_code(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    old = _last_code(client, email)
+    client.fake_cache.advance(61)
+    client.fake_mail.sent.clear()
+
+    r = await _login(client, email)
+    assert (r.status_code, r.json()["error"]) == (403, "EMAIL_NOT_VERIFIED")
+    assert len(client.fake_mail.sent) == 1
+    new = _last_code(client, email)
+
+    if new != old:  # 1 in 10**8 collision
+        bad = await client.post("/auth/verify-email", json={"email": email, "code": old})
+        assert (bad.status_code, bad.json()["error"]) == (400, "INVALID_CODE")
+    ok = await client.post("/auth/verify-email", json={"email": email, "code": new})
+    assert ok.status_code == 204
+
+
+async def test_unverified_login_wrong_password_sends_no_mail(client, unique_email):
+    await _register_unverified(client, unique_email)
+    client.fake_cache.advance(61)
+    client.fake_mail.sent.clear()
+    assert (await _login(client, unique_email, "WrongPassword")).status_code == 401
+    assert client.fake_mail.sent == []
+
+
+async def test_unverified_login_over_quota_keeps_screen_and_old_code(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    client.fake_cache.advance(61)
+    client.fake_mail.sent.clear()
+    assert (await _login(client, email)).json()["error"] == "EMAIL_NOT_VERIFIED"
+    code = _last_code(client, email)
+    # Second login within the minute: valid code pending, so no new mail, same 403.
+    r = await _login(client, email)
+    assert (r.status_code, r.json()["error"]) == (403, "EMAIL_NOT_VERIFIED")
+    assert len(client.fake_mail.sent) == 1
+    assert (await client.post("/auth/verify-email", json={"email": email, "code": code})).status_code == 204
+
+
+async def test_unverified_login_hourly_cap_without_pending_code_still_403(client, unique_email):
+    email = unique_email.lower()
+    user_id = (await _register_unverified(client, email)).json()["id"]
+    for _ in range(7):
+        client.fake_cache.advance(61)
+        await client.fake_cache.delete(f"auth:code:verify:{user_id}")  # no valid code pending
+        r = await _login(client, email)
+        assert (r.status_code, r.json()["error"]) == (403, "EMAIL_NOT_VERIFIED")
+    assert len(client.fake_mail.sent) == 5  # hourly cap, register's mail included
+
+
+async def test_unverified_resend_and_login_share_one_hourly_mail_budget(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    for i in range(10):
+        client.fake_cache.advance(61)
+        if i % 2:
+            await client.post("/auth/resend-verification", json={"email": email})
+        else:
+            assert (await _login(client, email)).json()["error"] == "EMAIL_NOT_VERIFIED"
+    assert len(client.fake_mail.sent) == 5
+
+
 async def test_unverified_with_wrong_password_looks_like_bad_credentials(client, unique_email):
     await _register_unverified(client, unique_email)
     response = await _login(client, unique_email, "WrongPassword")

@@ -15,7 +15,8 @@ export default function VerifyEmailPage() {
     state?: { email?: string; fromRegister?: boolean };
   };
   const emailFromState = location.state?.email;
-  // Register just sent a code; login's EMAIL_NOT_VERIFIED does not.
+  // Register and login (EMAIL_NOT_VERIFIED) both usually just sent a code, but not always
+  // (quota, Redis failure), so the copy must not promise a new one.
   const fromRegister = Boolean(location.state?.fromRegister);
 
   const [email, setEmail] = useState(emailFromState ?? "");
@@ -88,7 +89,7 @@ export default function VerifyEmailPage() {
           <h1 className="text-2xl font-bold text-text-heading">Verify your email</h1>
           <p className="mt-1 text-sm text-text-secondary">
             {fromRegister
-              ? `We sent an ${CODE_LENGTH}-digit code to ${emailFromState}`
+              ? `Enter the ${CODE_LENGTH}-digit code for ${emailFromState}. If you didn't get a new code, use the latest one you received or resend.`
               : emailFromState
               ? `Enter the ${CODE_LENGTH}-digit code for ${emailFromState}`
               : `Enter your email and the ${CODE_LENGTH}-digit code we sent you`}

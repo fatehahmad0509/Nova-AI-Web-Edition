@@ -36,7 +36,7 @@ export default function LoginPage() {
     } catch (err) {
       const apiErr = err as ApiErrorShape;
       if (apiErr.error === "EMAIL_NOT_VERIFIED") {
-        navigate("/verify", { state: { email } });
+        navigate("/verify", { state: { email, fromRegister: true } });
         return;
       }
       setFormError(apiErr.message);

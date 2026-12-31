@@ -84,7 +84,8 @@ async def test_unverified_account_with_twofa_still_403(client, unique_email):
     await set_user_field(client, unique_email, is_verified=False)
     r = await _login(client, unique_email)
     assert (r.status_code, r.json()["error"]) == (403, "EMAIL_NOT_VERIFIED")
-    assert client.fake_mail.sent == []
+    # a verification code, not a 2FA login code
+    assert [m["subject"] for m in client.fake_mail.sent] == ["Verify your email address"]
 
 
 async def test_blocked_account_with_twofa_login_403_and_no_mail(client, unique_email):

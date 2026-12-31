@@ -126,29 +126,45 @@ class AuthService:
         if user.is_blocked:
             raise AccountBlockedError()
         if not user.is_verified:
+            # Mail a fresh code (it replaces the register one); over quota the screen still opens.
+            # Same address bucket as resend-verification: the password only proves the caller
+            # registered this address, not that they own the mailbox, so a second budget
+            # would multiply the VERIFY mail a stranger can send to it. Inline: FastAPI drops
+            # background tasks on the error response raised below.
+            try:
+                await self._codes.enforce_email_quota(user.email)
+                await self._issue_and_send(str(user.id), user.email, CodePurpose.VERIFY)
+            except RateLimitError:
+                pass
             raise EmailNotVerifiedError()
 
         # 2FA branch only after password, race, blocked and verified checks.
         if user.is_twofa_active:
-            # Own bucket: the shared one would let a stranger lock this user out. Over the
-            # limit no new mail is sent, but only while a pending code is still valid
-            # (it may have been used, wiped by failed attempts or revoked).
-            # A second, hourly bucket (5 mails/h) caps Brevo volume and the code-guess budget
-            # per account; it only counts logins that would actually send a mail.
-            minute_key, hour_key = login_quota_keys(user.email)
-            within_quota = await self._cache.increment_with_expiry(minute_key, 60) <= 1
-            has_pending = await self._codes.has_pending(str(user.id), CodePurpose.LOGIN)
-            if within_quota or not has_pending:
-                if await self._cache.increment_with_expiry(hour_key, 3600) <= 5:
-                    background.add_task(self._issue_and_send, str(user.id), user.email, CodePurpose.LOGIN)
-                elif not has_pending:
-                    # No mail and no valid code: a silent 200 would leave the owner waiting for nothing.
-                    # The password is already verified, so this does not reveal the account to a stranger.
-                    raise RateLimitError("Too many login codes requested, try again later")
+            await self._send_login_code(user, CodePurpose.LOGIN, background)
             return None
 
         self._notify_login(user, request, background)
         return create_access_token(str(user.id)), create_refresh_token(str(user.id))
+
+    async def _send_login_code(
+        self, user: User, purpose: CodePurpose, background: BackgroundTasks
+    ) -> None:
+        # Own bucket: the shared one would let a stranger lock this user out. Over the
+        # limit no new mail is sent, but only while a pending code is still valid
+        # (it may have been used, wiped by failed attempts or revoked).
+        # A second, hourly bucket (5 mails/h) caps Brevo volume and the code-guess budget
+        # per account; it only counts logins that would actually send a mail.
+        minute_key, hour_key = login_quota_keys(user.email)
+        within_quota = await self._cache.increment_with_expiry(minute_key, 60) <= 1
+        has_pending = await self._codes.has_pending(str(user.id), purpose)
+        if within_quota or not has_pending:
+            if await self._cache.increment_with_expiry(hour_key, 3600) <= 5:
+                background.add_task(self._issue_and_send, str(user.id), user.email, purpose)
+            elif not has_pending:
+                # No mail and no valid code: a silent 200 would leave the owner waiting for nothing.
+                # The password is already verified, so this does not reveal the account to a stranger.
+                # (Only 2FA reaches here: its account is verified, so the address is owned.)
+                raise RateLimitError("Too many login codes requested, try again later")
 
     async def verify_2fa(
         self, email: str, code: str, background: BackgroundTasks, request: Request
