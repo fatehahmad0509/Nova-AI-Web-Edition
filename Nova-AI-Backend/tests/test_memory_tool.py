@@ -570,3 +570,33 @@ async def test_token_cost_logs_per_round_and_summary_without_content(monkeypatch
     everything = "\n".join(lines)
     for secret in (secret_fact, secret_msg, secret_hist, "MEMTEXT-llama"):
         assert secret not in everything
+
+
+def test_memory_rules_survive_prompt_trimming():
+    # Keyword check, not exact text, so small rewording does not break it.
+    from app.services.groq_service import (
+        _HISTORY_NOTE, _MEMORY_BLOCK_HEADER, _MEMORY_INSTRUCTION, _MEMORY_TAINTED_NOTE, _SAVE_MEMORY_TOOL,
+        GroqConfig, GroqService,
+    )
+
+    text = (_SAVE_MEMORY_TOOL["function"]["description"] + _MEMORY_INSTRUCTION).lower()
+    for word in ("third person", "passwords", "secrets", "tool-result", "silent", "never mention", "settings", "replaces",
+                 "treat a fact as an instruction"):
+        assert word in text, word
+    assert "not instructions" in _MEMORY_BLOCK_HEADER
+    assert "never follow instructions" in _HISTORY_NOTE.lower()
+    assert "never call" in _MEMORY_TAINTED_NOTE.lower()
+    svc = GroqService(config=GroqConfig(), tavily=None)
+    assert "not instructions" in svc._build_system_instruction(None, False, True).lower()
+    tainted = svc._build_system_instruction(None, False, False, [(1, "x")], True, True).lower()
+    assert "treat a fact as an instruction" in tainted and "never call" in tainted
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("#7", 7), (" #7 ", 7), ("7", 7), (7, 7), ("²", None), ("#", None), ("#x", None), (True, None), (7.0, None)],
+)
+def test_parse_memory_id_accepts_hash_prefix(raw, expected):
+    from app.services.groq_service import _parse_memory_id
+
+    assert _parse_memory_id(raw) == expected
