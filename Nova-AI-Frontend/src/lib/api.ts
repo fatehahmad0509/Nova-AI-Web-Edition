@@ -164,10 +164,19 @@ export function normalizeError(error: unknown): ApiErrorShape {
       return { status, message: "Invalid email address or password." };
     }
 
-    const code = (error.response.data as { error?: string } | undefined)?.error;
+    const body = error.response.data as
+      | { error?: string; code_sent?: boolean; retry_after_seconds?: number | null }
+      | undefined;
+    const code = body?.error;
 
     if (code === "EMAIL_NOT_VERIFIED") {
-      return { status, error: code, message: "Please verify your email address before signing in." };
+      return {
+        status,
+        error: code,
+        code_sent: body?.code_sent,
+        retry_after_seconds: body?.retry_after_seconds,
+        message: "Please verify your email address before signing in.",
+      };
     }
 
     if (code === "INVALID_CODE") {

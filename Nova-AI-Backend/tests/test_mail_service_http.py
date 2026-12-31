@@ -60,3 +60,15 @@ async def test_send_swallows_connect_error_without_logging_body(brevo, caplog):
     with caplog.at_level(logging.DEBUG):
         await MailService().send("a@x.com", "Konu", HTML)  # must not raise
     assert "12345678" not in caplog.text and "<b>" not in caplog.text
+
+
+async def test_send_reports_delivery_outcome(brevo):
+    assert await MailService().send("a@x.com", "Konu", HTML) is True
+    brevo.state["handler"] = lambda request: httpx.Response(500, json={})
+    assert await MailService().send("a@x.com", "Konu", HTML) is False
+
+    def boom(request):
+        raise httpx.ConnectError("down")
+
+    brevo.state["handler"] = boom
+    assert await MailService().send("a@x.com", "Konu", HTML) is False

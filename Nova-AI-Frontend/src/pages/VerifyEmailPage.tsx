@@ -7,31 +7,63 @@ import type { ApiErrorShape } from "../types/api";
 const RESEND_SECONDS = 60;
 const CODE_LENGTH = 8;
 
+const secondsUntil = (t: number) => Math.max(0, Math.ceil((t - Date.now()) / 1000));
+
+// retryUntil is the absolute deadline LoginPage computed (null: the server gave no wait time), so a
+// page refresh does not restart the wait. Returns null once it has passed (stale) so the generic text shows.
+function loginNoticeFor(email: string, codeSent: boolean, retryUntil: number | null): string | null {
+  const left = retryUntil === null ? null : secondsUntil(retryUntil);
+  if (left === 0) return null;
+  if (codeSent) return `We sent a new code to ${email}. Any earlier code no longer works.`;
+  if (left === null) {
+    return "We couldn't send a new code right now. If a code arrived, use the latest one, or try Resend code in a moment.";
+  }
+  // The wait may come from the per-minute or per-hour limit (or a reset request), so don't claim a code was sent.
+  if (left <= RESEND_SECONDS) return `You can request a new code in ${left}s. If a code arrived, use the latest one.`;
+  return `Too many codes were requested for ${email}. If a code arrived, use the latest one, or try again in about ${Math.ceil(left / 60)} minutes.`;
+}
+
 export default function VerifyEmailPage() {
   const verifyEmail = useAppStore((s) => s.verifyEmail);
   const resendVerification = useAppStore((s) => s.resendVerification);
   const navigate = useNavigate();
   const location = useLocation() as {
-    state?: { email?: string; fromRegister?: boolean };
+    state?: { email?: string; fromRegister?: boolean; codeSent?: boolean; retryUntil?: number | null };
   };
   const emailFromState = location.state?.email;
   // Register and login (EMAIL_NOT_VERIFIED) both usually just sent a code, but not always
   // (quota, Redis failure), so the copy must not promise a new one.
   const fromRegister = Boolean(location.state?.fromRegister);
+  // Set only when /auth/login reported what happened to the code (see LoginPage).
+  const { codeSent, retryUntil } = location.state ?? {};
+  // Fixed at mount: the notice should not change as the countdown runs.
+  const [loginNotice] = useState(() =>
+    codeSent === undefined || !emailFromState ? null : loginNoticeFor(emailFromState, codeSent, retryUntil ?? null),
+  );
 
   const [email, setEmail] = useState(emailFromState ?? "");
   const [code, setCode] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResending, setIsResending] = useState(false);
-  const [cooldown, setCooldown] = useState(fromRegister ? RESEND_SECONDS : 0);
+  // Absolute deadline: derived each tick from the clock, so throttled background timers don't stretch it.
+  const [deadline, setDeadline] = useState(() =>
+    codeSent === undefined ? (fromRegister ? Date.now() + RESEND_SECONDS * 1000 : 0) : retryUntil ?? 0,
+  );
+  const [now, setNow] = useState(() => Date.now());
+  const cooldown = Math.max(0, Math.ceil((deadline - now) / 1000));
   const [formError, setFormError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    const t = setTimeout(() => setNow(Date.now()), 1000);
     return () => clearTimeout(t);
-  }, [cooldown]);
+  }, [cooldown, now]);
+
+  const startCooldown = () => {
+    setNow(Date.now());
+    setDeadline(Date.now() + RESEND_SECONDS * 1000);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -67,11 +99,11 @@ export default function VerifyEmailPage() {
     try {
       await resendVerification(email);
       setInfo("If this address needs verification, a new code is on its way.");
-      setCooldown(RESEND_SECONDS);
+      startCooldown();
     } catch (err) {
       setFormError((err as ApiErrorShape).message);
       // Rate-limited: keep the button off so each click doesn't mint another 429.
-      if ((err as ApiErrorShape).status === 429) setCooldown(RESEND_SECONDS);
+      if ((err as ApiErrorShape).status === 429) startCooldown();
     } finally {
       setIsResending(false);
     }
@@ -88,7 +120,9 @@ export default function VerifyEmailPage() {
           />
           <h1 className="text-2xl font-bold text-text-heading">Verify your email</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            {fromRegister
+            {loginNotice
+              ? `Enter the ${CODE_LENGTH}-digit code for ${emailFromState}.`
+              : fromRegister
               ? `Enter the ${CODE_LENGTH}-digit code for ${emailFromState}. If you didn't get a new code, use the latest one you received or resend.`
               : emailFromState
               ? `Enter the ${CODE_LENGTH}-digit code for ${emailFromState}`
@@ -112,6 +146,12 @@ export default function VerifyEmailPage() {
             >
               {info}
             </div>
+          )}
+
+          {loginNotice && !info && (
+            <p role="status" className="text-sm text-text-secondary">
+              {loginNotice}
+            </p>
           )}
 
           {emailFromState && !fromRegister && !info && (
@@ -177,7 +217,11 @@ export default function VerifyEmailPage() {
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-border py-2.5 text-sm font-medium text-text-body transition hover:bg-bg-card disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isResending && <Loader2 className="h-4 w-4 animate-spin" />}
-            {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+            {cooldown > RESEND_SECONDS
+              ? `Resend code in ${Math.ceil(cooldown / 60)} min`
+              : cooldown > 0
+              ? `Resend code in ${cooldown}s`
+              : "Resend code"}
           </button>
         </form>
 

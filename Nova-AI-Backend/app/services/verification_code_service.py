@@ -99,9 +99,13 @@ class VerificationCodeService:
 
     async def _enforce_quota(self, minute_key: str, hour_key: str, message: str) -> None:
         if await self._cache.increment_with_expiry(minute_key, 60) > 1:
-            raise RateLimitError(message)
+            retry = await self._cache.ttl(minute_key)
+            # A full hour bucket means waiting out the minute alone would only hit the hourly limit.
+            if await self._cache.get_int(hour_key) >= 5:
+                retry = max(retry or 0, await self._cache.ttl(hour_key) or 0) or None
+            raise RateLimitError(message, retry)
         if await self._cache.increment_with_expiry(hour_key, 3600) > 5:
-            raise RateLimitError(message)
+            raise RateLimitError(message, await self._cache.ttl(hour_key))
 
 
 def get_verification_code_service(cache: CacheService = Depends(get_cache_service)) -> VerificationCodeService:

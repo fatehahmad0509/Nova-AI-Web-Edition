@@ -53,6 +53,15 @@ class FakeCacheService(CacheService):
             removed += (self._store.pop(key, None) is not None) + (self._counters.pop(key, None) is not None)
         return removed
 
+    async def ttl(self, key):
+        _, expires = self._counters.get(key, (0, self._now))
+        left = int(expires - self._now)
+        return left if left > 0 else None
+
+    async def get_int(self, key):
+        count, expires = self._counters.get(key, (0, self._now))
+        return count if expires > self._now else 0
+
     async def increment_with_expiry(self, key, window_seconds):
         count, expires = self._counters.get(key, (0, self._now + window_seconds))
         if expires <= self._now:
@@ -69,6 +78,7 @@ class FakeMailService(MailService):
 
     async def send(self, to_email, subject, html):
         self.sent.append({"to": to_email, "subject": subject, "html": html})
+        return True
 
 
 class FakeGroqService(GroqService):

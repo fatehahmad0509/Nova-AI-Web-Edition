@@ -93,6 +93,23 @@ class CacheService:
             # Fail open: if Redis is unavailable, do not block traffic.
             return 0
 
+    async def get_int(self, key: str) -> int:
+        """Read a counter without changing it; 0 if missing or Redis fails."""
+        try:
+            return int(await self._redis.get(key) or 0)
+        except Exception as exc:
+            logger.warning("Redis GET failed for key=%s (%s)", _safe_key(key), type(exc).__name__)
+            return 0
+
+    async def ttl(self, key: str) -> int | None:
+        """Seconds left on a key, or None if it has no expiry, is missing, or Redis fails."""
+        try:
+            seconds = int(await self._redis.ttl(key))
+        except Exception as exc:
+            logger.warning("Redis TTL failed for key=%s (%s)", _safe_key(key), type(exc).__name__)
+            return None
+        return max(seconds, 1) if seconds >= 0 else None  # 0 = under a second left; -1/-2 = no expiry/missing
+
     async def invalidate_user_conversations(self, user_id: str) -> None:
         await self.delete(user_conversations_key(user_id))
 

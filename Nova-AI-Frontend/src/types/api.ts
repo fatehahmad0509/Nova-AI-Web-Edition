@@ -135,6 +135,10 @@ export interface ApiErrorShape {
   /** Backend machine code, e.g. "ACCOUNT_BLOCKED", "EMAIL_NOT_VERIFIED", "INVALID_CODE". */
   error?: string;
   fieldErrors?: Record<string, string>;
+  /** EMAIL_NOT_VERIFIED from /auth/login only: whether a fresh code was mailed. */
+  code_sent?: boolean;
+  /** Seconds until a new code can be mailed; null when the code could not be generated. */
+  retry_after_seconds?: number | null;
 }
 
 export interface MemoryRead {

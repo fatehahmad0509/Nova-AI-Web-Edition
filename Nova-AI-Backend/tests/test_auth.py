@@ -3,7 +3,8 @@ import re
 
 import pytest
 
-from tests.conftest import register_verified
+from app.services.verification_code_service import VerificationCodeService
+from tests.conftest import register_verified, set_user_field
 
 pytestmark = pytest.mark.asyncio
 
@@ -266,3 +267,88 @@ async def test_resend_quota_counts_before_existence_check(client, unique_email, 
     second = await client.post("/auth/resend-verification", json={"email": unique_email})
     assert first.status_code == 204
     assert second.status_code == 429
+
+
+# --- Login 403 reports whether a fresh code was mailed -------------------------
+
+
+async def test_unverified_login_reports_code_sent(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    client.fake_cache.advance(61)
+    body = (await _login(client, email)).json()
+    assert body["error"] == "EMAIL_NOT_VERIFIED"
+    assert (body["code_sent"], body["retry_after_seconds"]) == (True, None)
+    assert len(client.fake_mail.sent) == 2  # register's mail + the one just reported
+
+
+async def test_unverified_login_mail_rejected_reports_not_sent(client, unique_email, monkeypatch):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    client.fake_cache.advance(61)
+
+    async def rejected(*a, **k):
+        return False
+
+    monkeypatch.setattr(client.fake_mail, "send", rejected)
+    body = (await _login(client, email)).json()
+    assert (body["code_sent"], body["retry_after_seconds"]) == (False, None)
+
+
+async def test_unverified_login_within_minute_reports_retry_after(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)  # register used this minute's quota
+    body = (await _login(client, email)).json()
+    assert body["code_sent"] is False
+    assert 0 < body["retry_after_seconds"] <= 60
+
+
+async def test_unverified_login_hourly_limit_reports_hour_retry_after(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    for _ in range(4):
+        client.fake_cache.advance(61)
+        await _login(client, email)  # 5 mails in the hour including register
+    client.fake_cache.advance(61)
+    body = (await _login(client, email)).json()
+    assert body["code_sent"] is False
+    assert 60 < body["retry_after_seconds"] <= 3600
+    # The minute bucket now has a second hit; the hour bucket is still full, so the wait must be the hour's.
+    client.fake_cache.advance(10)
+    body = (await _login(client, email)).json()
+    assert body["code_sent"] is False
+    assert 60 < body["retry_after_seconds"] <= 3600
+
+
+async def test_unverified_login_issue_failure_reports_not_sent(client, unique_email, monkeypatch):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    client.fake_cache.advance(61)
+    client.fake_mail.sent.clear()
+
+    async def boom(self, *a, **k):
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(VerificationCodeService, "issue", boom)
+    r = await _login(client, email)
+    assert r.status_code == 403
+    assert (r.json()["code_sent"], r.json()["retry_after_seconds"]) == (False, None)
+    assert client.fake_mail.sent == []
+
+
+async def test_blocked_unverified_login_has_no_code_fields(client, unique_email):
+    email = unique_email.lower()
+    await _register_unverified(client, email)
+    await set_user_field(client, email, is_blocked=True)
+    body = (await _login(client, email)).json()
+    assert body["error"] == "ACCOUNT_BLOCKED"
+    assert "code_sent" not in body and "retry_after_seconds" not in body
+
+
+async def test_verified_login_and_resend_bodies_unchanged(client, unique_email):
+    await _register(client, unique_email)
+    assert "code_sent" not in (await _login(client, unique_email)).json()
+    await client.post("/auth/resend-verification", json={"email": unique_email})
+    r = await client.post("/auth/resend-verification", json={"email": unique_email})
+    assert r.status_code == 429
+    assert set(r.json()) == {"success", "message", "error"}

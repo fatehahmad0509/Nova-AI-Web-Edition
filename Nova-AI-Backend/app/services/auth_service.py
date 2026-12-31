@@ -95,14 +95,15 @@ class AuthService:
         # whether an account exists.
         background.add_task(self._issue_and_send, str(user.id), user.email, CodePurpose.VERIFY)
 
-    async def _issue_and_send(self, user_id: str, email: str, purpose: CodePurpose) -> None:
+    async def _issue_and_send(self, user_id: str, email: str, purpose: CodePurpose) -> bool:
+        """True if a code was issued and the mail service reports it accepted the mail."""
         # A failed code write must not break the request (the user can request a new code).
         try:
             code = await self._codes.issue(user_id, purpose)
         except RuntimeError:
             logger.error("Could not issue verification code for an account")
-            return
-        await self._mail.send_code(email, purpose, code)
+            return False
+        return await self._mail.send_code(email, purpose, code)
 
     async def login(
         self, email: str, password: str, background: BackgroundTasks, request: Request
@@ -131,12 +132,14 @@ class AuthService:
             # registered this address, not that they own the mailbox, so a second budget
             # would multiply the VERIFY mail a stranger can send to it. Inline: FastAPI drops
             # background tasks on the error response raised below.
+            # The password is verified, so telling the caller whether a mail went out leaks nothing.
+            code_sent, retry_after = False, None
             try:
                 await self._codes.enforce_email_quota(user.email)
-                await self._issue_and_send(str(user.id), user.email, CodePurpose.VERIFY)
-            except RateLimitError:
-                pass
-            raise EmailNotVerifiedError()
+                code_sent = await self._issue_and_send(str(user.id), user.email, CodePurpose.VERIFY)
+            except RateLimitError as exc:
+                retry_after = exc.retry_after_seconds
+            raise EmailNotVerifiedError(code_sent=code_sent, retry_after_seconds=retry_after)
 
         # 2FA branch only after password, race, blocked and verified checks.
         if user.is_twofa_active:
