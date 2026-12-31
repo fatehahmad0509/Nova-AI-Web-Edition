@@ -182,6 +182,42 @@ def _request_context(model: str, round_no: int, tools: set[str], retried: bool) 
     return f" model={model} round={round_no} tools={sorted(tools)} retry={retried}"
 
 
+def _log_round(round_no: int, usage, tool_calls, tool_choice: str) -> None:
+    """Token-cost observation per Groq round. Numbers and tool names only; never raises."""
+    try:
+        logger.info(
+            "groq_round round=%d prompt_tokens=%d completion_tokens=%d tool_choice=%s tools_called=%s",
+            round_no,
+            getattr(usage, "prompt_tokens", 0) or 0,
+            getattr(usage, "completion_tokens", 0) or 0,
+            tool_choice,
+            sorted(tc.function.name for tc in tool_calls),
+        )
+    except Exception:
+        pass
+
+
+def _log_turn_summary(
+    rounds, prompt_tokens, completion_tokens, history, memories, messages, tools, offered_names,
+    memory_tainted, search_count, history_count, memory_count,
+) -> None:
+    """One per-turn line with a rough char-size breakdown (chars, not tokens). Never raises."""
+    try:
+        logger.info(
+            "groq_turn rounds=%d prompt_tokens=%d completion_tokens=%d history_msgs=%d memories=%d "
+            "memory_block_chars=%d system_chars=%d tools_json_chars=%d history_chars=%d "
+            "offered_tools=%s memory_tainted=%s web_search_calls=%d history_search_calls=%d save_memory_calls=%d",
+            rounds, prompt_tokens, completion_tokens, len(history), len(memories or []),
+            len(build_memory_block(memories)) if memories else 0,
+            len(messages[0]["content"]),
+            len(json.dumps(tools)) if tools else 0,
+            sum(len(m.content or "") for m in history),
+            sorted(offered_names), memory_tainted, search_count, history_count, memory_count,
+        )
+    except Exception:
+        pass
+
+
 class GroqServiceError(Exception):
     """Raised when the Groq API fails to produce a response.
 
@@ -512,6 +548,7 @@ class GroqService:
 
                 message = response.choices[0].message
                 tool_calls = [tc for tc in (message.tool_calls or []) if tc.function.name in offered_names]
+                _log_round(round_no, usage, tool_calls, request.get("tool_choice", "auto" if tools else "n/a"))
                 if not tool_calls:
                     # Only a tool we never offered was called and there is no
                     # text: ask once more with tools forbidden.
@@ -625,6 +662,10 @@ class GroqService:
                 )
 
             total_tokens = prompt_tokens + completion_tokens
+            _log_turn_summary(
+                round_no + 1, prompt_tokens, completion_tokens, history, memories, messages, tools,
+                offered_names, memory_tainted, search_count, history_count, memory_count,
+            )
 
             # Dedupe sources while preserving order.
             if sources:

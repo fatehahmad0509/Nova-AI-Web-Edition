@@ -542,3 +542,31 @@ async def test_rollback_keeps_refreshing_after_a_concurrently_deleted_object(cli
             await rb.delete(await rb.get_owned(uid, gone.id))
         await repo.rollback()
         assert kept.content == "Fact B"  # would raise MissingGreenlet if left expired
+
+
+async def test_token_cost_logs_per_round_and_summary_without_content(monkeypatch, caplog):
+    import logging
+
+    secret_fact, secret_msg, secret_hist = "SECRETFACT-zebra", "SECRETMSG-giraffe", "SECRETHIST-otter"
+    service, _, _ = _service(monkeypatch, [_response(tool_calls=[_save_call("s1", fact=secret_fact)]), _response("Ok.")])
+    caplog.set_level(logging.INFO, logger="app.services.groq_service")
+
+    await service.generate_reply(
+        [Message(role="user", content=secret_hist, sources=None)],
+        secret_msg,
+        memories=[(1, "MEMTEXT-llama")],
+        save_memory=_Saver(),
+    )
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.services.groq_service"]
+    rounds = [l for l in lines if l.startswith("groq_round")]
+    (summary,) = [l for l in lines if l.startswith("groq_turn")]
+    assert len(rounds) == 2
+    assert "round=0 prompt_tokens=10 completion_tokens=5 tool_choice=auto tools_called=['save_memory']" in rounds[0]
+    assert "round=1" in rounds[1] and "tools_called=[]" in rounds[1]
+    for part in ("rounds=2", "prompt_tokens=20", "completion_tokens=10", "history_msgs=1", "memories=1",
+                 "offered_tools=['save_memory', 'web_search']", "memory_tainted=False", "save_memory_calls=1", "web_search_calls=0"):
+        assert part in summary
+    everything = "\n".join(lines)
+    for secret in (secret_fact, secret_msg, secret_hist, "MEMTEXT-llama"):
+        assert secret not in everything
