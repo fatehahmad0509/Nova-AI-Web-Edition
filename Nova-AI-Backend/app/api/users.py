@@ -1,13 +1,18 @@
 """User-related endpoints, including account deletion."""
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
+from app.core.exceptions import NotFoundError
+from app.core.memory import MAX_MEMORIES, MAX_MEMORY_CHARS, MAX_MEMORY_ID
 from app.core.limiter import rate_limit
 from app.core.plans import get_daily_limit, get_daily_search_limit, is_unlimited
 from app.db.session import get_db
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.memory_repository import MemoryRepository
 from app.repositories.token_usage_repository import TokenUsageRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.account import (
@@ -20,6 +25,7 @@ from app.schemas.account import (
 )
 from app.schemas.auth import TokenResponse
 from app.schemas.common import MessageResponse
+from app.schemas.memory import MemoryListRead, MemoryRead, MemoryWrite
 from app.schemas.user import MemoryToggleRequest, UsageRead, UserDetailsUpdate, UserRead
 from app.services.account_service import AccountService
 from app.services.cache_service import CacheService, get_cache_service
@@ -35,6 +41,8 @@ router = APIRouter(prefix="/users", tags=["users"])
 # Password-guessing and mail-sending routes; one shared per-user bucket, plus per-IP on the mailers.
 _ACCOUNT_LIMIT = Depends(rate_limit("account", limit=10, window_seconds=60, by="user"))
 _ACCOUNT_IP_LIMIT = Depends(rate_limit("account:ip", limit=10, window_seconds=60, by="ip"))
+# Memory writes run a per-character normalizer; cap per-user write rate.
+_MEMORY_LIMIT = Depends(rate_limit("memory", limit=60, window_seconds=60, by="user"))
 
 
 def get_account_service(
@@ -46,6 +54,7 @@ def get_account_service(
     return AccountService(
         user_repo=UserRepository(db),
         conversation_repo=ConversationRepository(db),
+        memory_repo=MemoryRepository(db),
         cache=cache,
         codes=codes,
         mail=mail,
@@ -58,6 +67,10 @@ def get_user_repository(db: AsyncSession = Depends(get_db)) -> UserRepository:
 
 def get_token_usage_repository(db: AsyncSession = Depends(get_db)) -> TokenUsageRepository:
     return TokenUsageRepository(db)
+
+
+def get_memory_repository(db: AsyncSession = Depends(get_db)) -> MemoryRepository:
+    return MemoryRepository(db)
 
 
 @router.get("/me", response_model=UserRead)
@@ -107,6 +120,56 @@ async def set_my_memory(
     """Turn "Remember past conversations" on or off (off = the history-search tool is not offered)."""
     updated_user = await user_repo.set_remember_history(current_user, body.enabled)
     return UserRead.model_validate(updated_user)
+
+
+@router.get("/me/memories", response_model=MemoryListRead)
+async def list_my_memories(
+    current_user: User = Depends(get_current_user),
+    repo: MemoryRepository = Depends(get_memory_repository),
+) -> MemoryListRead:
+    """List the user's Nova Memory facts together with the limits the UI should enforce."""
+    items = await repo.list_for_user(current_user.id)
+    return MemoryListRead(
+        items=[MemoryRead.model_validate(m) for m in items],
+        max_items=MAX_MEMORIES,
+        max_chars=MAX_MEMORY_CHARS,
+    )
+
+
+@router.post("/me/memories", response_model=MemoryRead, status_code=status.HTTP_201_CREATED, dependencies=[_MEMORY_LIMIT])
+async def create_my_memory(
+    body: MemoryWrite,
+    current_user: User = Depends(get_current_user),
+    repo: MemoryRepository = Depends(get_memory_repository),
+) -> MemoryRead:
+    """Add a memory (409 when the list is full or the text already exists)."""
+    return MemoryRead.model_validate(await repo.add(current_user.id, body.content))
+
+
+@router.put("/me/memories/{memory_id:int}", response_model=MemoryRead, dependencies=[_MEMORY_LIMIT])
+async def update_my_memory(
+    memory_id: Annotated[int, Path(ge=1, le=MAX_MEMORY_ID)],
+    body: MemoryWrite,
+    current_user: User = Depends(get_current_user),
+    repo: MemoryRepository = Depends(get_memory_repository),
+) -> MemoryRead:
+    """Edit one of the user's memories (404 for unknown or foreign ids)."""
+    memory = await repo.get_owned(current_user.id, memory_id)
+    if memory is None:
+        raise NotFoundError("Memory not found")
+    return MemoryRead.model_validate(await repo.update(memory, body.content))
+
+
+@router.delete("/me/memories/{memory_id:int}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_MEMORY_LIMIT])
+async def delete_my_memory(
+    memory_id: Annotated[int, Path(ge=1, le=MAX_MEMORY_ID)],
+    current_user: User = Depends(get_current_user),
+    repo: MemoryRepository = Depends(get_memory_repository),
+) -> None:
+    memory = await repo.get_owned(current_user.id, memory_id)
+    if memory is None:
+        raise NotFoundError("Memory not found")
+    await repo.delete(memory)
 
 
 @router.delete("/me", response_model=MessageResponse, status_code=status.HTTP_200_OK, dependencies=[_ACCOUNT_LIMIT])

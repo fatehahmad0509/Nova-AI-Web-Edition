@@ -92,6 +92,8 @@ class FakeGroqService(GroqService):
         web_search_allowed: bool = True,
         max_web_searches: int = 3,
         history_search=None,
+        memories=None,
+        save_memory=None,
     ) -> GroqReply:
         text = f"Echo: {new_user_message}"
         if image_bytes is not None:

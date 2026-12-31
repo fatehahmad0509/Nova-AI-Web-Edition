@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as RadioGroup from "@radix-ui/react-radio-group";
 import {
@@ -7,10 +7,13 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Pencil,
+  Plus,
   Rocket,
   Search,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { UserRead } from "../types/api";
@@ -434,7 +437,11 @@ function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const inFlight = useRef(false);
   const run = async (fn: () => Promise<void>, success?: string): Promise<boolean> => {
+    // Ref guard: `busy` state lags a render, so Enter-key repeats could slip past it.
+    if (inFlight.current) return false;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -446,6 +453,7 @@ function useAction() {
       setError((err as { message?: string })?.message || "Something went wrong.");
       return false;
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -524,7 +532,194 @@ function MemorySection() {
         </div>
         <Status error={mem.error} notice={null} />
       </div>
+      <NovaMemoryCard rememberOn={on} />
     </section>
+  );
+}
+
+const ICON_BUTTON_CLASS =
+  "rounded-lg p-1.5 text-text-secondary transition hover:bg-bg-sidebar hover:text-text-heading disabled:cursor-not-allowed disabled:opacity-60";
+
+function NovaMemoryCard({ rememberOn }: { rememberOn: boolean }) {
+  const memories = useAppStore((s) => s.memories);
+  const limits = useAppStore((s) => s.memoryLimits);
+  const loading = useAppStore((s) => s.isLoadingMemories);
+  const fetchMemories = useAppStore((s) => s.fetchMemories);
+  const addMemory = useAppStore((s) => s.addMemory);
+  const updateMemory = useAppStore((s) => s.updateMemory);
+  const deleteMemory = useAppStore((s) => s.deleteMemory);
+
+  const act = useAction();
+  const [draft, setDraft] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editText, setEditText] = useState("");
+  const [focusId, setFocusId] = useState<string | null>(null);
+
+  useEffect(() => {
+    act.run(fetchMemories);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Restore focus after the element it belonged to was removed or swapped.
+  useEffect(() => {
+    if (!focusId) return;
+    document.getElementById(focusId)?.focus();
+    setFocusId(null);
+  }, [focusId, memories, editingId]);
+
+  const closeEdit = (id: number) => {
+    setEditingId(null);
+    setFocusId(`memory-edit-btn-${id}`);
+  };
+
+  const maxChars = limits?.maxChars;
+  const maxItems = limits?.maxItems;
+  const full = maxItems !== undefined && memories.length >= maxItems;
+  const ready = limits !== null;
+
+  const submitAdd = async () => {
+    if (!draft.trim()) return;
+    if (await act.run(() => addMemory(draft))) setDraft("");
+  };
+
+  const submitEdit = async (id: number) => {
+    if (!editText.trim()) return;
+    if (await act.run(() => updateMemory(id, editText))) closeEdit(id);
+  };
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-border bg-bg-card p-4">
+      <div className="flex items-center justify-between gap-4">
+        <h3 className="font-medium text-text-heading">Nova Memory</h3>
+        {ready && (
+          <span className="text-sm text-text-secondary">
+            {memories.length}/{maxItems}
+            <span className="sr-only"> memories used</span>
+          </span>
+        )}
+      </div>
+      <p className="text-sm text-text-secondary">Short facts Nova remembers about you. Edit or delete any of them.</p>
+      {!rememberOn && (
+        <p className="text-sm text-text-secondary">Nova won't use or add memories while this is off.</p>
+      )}
+
+      {loading && !ready ? (
+        <div className="space-y-2" role="status">
+          <span className="sr-only">Loading memories</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-9 animate-pulse rounded-xl bg-bg-sidebar motion-reduce:animate-none" />
+          ))}
+        </div>
+      ) : !ready ? (
+        act.error && (
+          <button type="button" onClick={() => act.run(fetchMemories)} disabled={act.busy} className={BUTTON_CLASS}>
+            Retry
+          </button>
+        )
+      ) : memories.length === 0 ? (
+        <p className="text-sm text-text-secondary">No memories yet. Nova will add short facts you share in chat.</p>
+      ) : (
+        <ul className="space-y-2">
+          {memories.map((m) =>
+            editingId === m.id ? (
+              <li key={m.id} className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    autoFocus
+                    aria-label="Edit memory"
+                    value={editText}
+                    maxLength={maxChars}
+                    aria-describedby="memory-edit-count"
+                    onChange={(e) => setEditText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") submitEdit(m.id);
+                      if (e.key === "Escape" && !act.busy) closeEdit(m.id);
+                    }}
+                    className={INPUT_CLASS}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Save memory"
+                    disabled={act.busy || !editText.trim()}
+                    onClick={() => submitEdit(m.id)}
+                    className={ICON_BUTTON_CLASS}
+                  >
+                    <Check className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel editing"
+                    disabled={act.busy}
+                    onClick={() => closeEdit(m.id)}
+                    className={ICON_BUTTON_CLASS}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p id="memory-edit-count" className="text-xs text-text-secondary">{editText.length}/{maxChars}</p>
+              </li>
+            ) : (
+              <li key={m.id} className="flex items-center gap-2 rounded-xl border border-border px-3 py-1.5">
+                <span className="min-w-0 flex-1 break-words text-sm text-text-body">{m.content}</span>
+                <button
+                  type="button"
+                  id={`memory-edit-btn-${m.id}`}
+                  aria-label={`Edit memory: ${m.content}`}
+                  disabled={act.busy}
+                  onClick={() => {
+                    setEditingId(m.id);
+                    setEditText(m.content);
+                  }}
+                  className={ICON_BUTTON_CLASS}
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete memory: ${m.content}`}
+                  disabled={act.busy}
+                  onClick={async () => {
+                    if (await act.run(() => deleteMemory(m.id))) setFocusId("memory-new");
+                  }}
+                  className={ICON_BUTTON_CLASS}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+
+      {ready && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <input
+              id="memory-new"
+              aria-label="New memory"
+              aria-describedby="memory-new-hint"
+              value={draft}
+              maxLength={maxChars}
+              disabled={full}
+              placeholder="Add a short fact about you"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !full && submitAdd()}
+              className={`${INPUT_CLASS} disabled:cursor-not-allowed disabled:opacity-60`}
+            />
+            <button type="button" onClick={submitAdd} disabled={act.busy || full || !draft.trim()} className={BUTTON_CLASS}>
+              {act.busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              Add
+            </button>
+          </div>
+          {full ? (
+            <p id="memory-new-hint" className="text-xs text-text-secondary">Memory is full. Delete a memory to make room.</p>
+          ) : (
+            <p id="memory-new-hint" className="text-xs text-text-secondary">{draft.length}/{maxChars}</p>
+          )}
+        </div>
+      )}
+      <Status error={act.error} notice={null} />
+    </div>
   );
 }
 

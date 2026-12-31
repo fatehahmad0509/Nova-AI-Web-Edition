@@ -7,6 +7,7 @@ from app.core.logging import get_logger
 from app.core.security import hash_password, verify_password
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.memory_repository import MemoryRepository
 from app.repositories.user_repository import UserRepository
 from app.services.cache_service import CacheService, login_quota_keys
 from app.services.mail_service import MailService
@@ -22,12 +23,14 @@ class AccountService:
         self,
         user_repo: UserRepository,
         conversation_repo: ConversationRepository,
+        memory_repo: MemoryRepository,
         cache: CacheService,
         codes: VerificationCodeService,
         mail: MailService,
     ):
         self._user_repo = user_repo
         self._conversations = conversation_repo
+        self._memories = memory_repo
         self._cache = cache
         self._codes = codes
         self._mail = mail
@@ -120,6 +123,8 @@ class AccountService:
             await self._cache.invalidate_conversation_messages(str(conversation.id))
             await self._conversations.delete(conversation)
 
+        # Explicit: SQLite (tests) does not enforce the FK cascade.
+        await self._memories.delete_all_for_user(user.id)
         await self._cache.invalidate_user_conversations(str(user.id))
         await self._user_repo.delete(user)
 

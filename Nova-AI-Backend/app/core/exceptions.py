@@ -44,6 +44,22 @@ class ConflictError(AppError):
         super().__init__(message, status.HTTP_409_CONFLICT, "conflict")
 
 
+class MemoryFullError(ConflictError):
+    def __init__(self):
+        super().__init__("Memory is full. Delete a memory to make room.")
+
+
+class MemoryDisabledError(ConflictError):
+    def __init__(self):
+        super().__init__("Memory is turned off.")
+
+
+class DuplicateMemoryError(ConflictError):
+    def __init__(self, existing_id: int):
+        self.existing_id = existing_id
+        super().__init__("This memory already exists.")
+
+
 class RateLimitError(AppError):
     def __init__(self, message: str = "Too many requests"):
         super().__init__(message, status.HTTP_429_TOO_MANY_REQUESTS, "rate_limited")

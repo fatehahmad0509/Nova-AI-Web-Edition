@@ -175,3 +175,32 @@ async def test_duplicate_email_insert_raises_conflict_not_a_server_error(test_en
 
         # The session must still be usable after the rollback.
         assert await repo.get_by_email(email) is not None
+
+
+async def test_lost_first_insert_race_does_not_expire_the_session(test_engine):
+    """PRE-001: losing the day's first INSERT must keep loaded objects usable (no full rollback)."""
+    session_factory = async_sessionmaker(bind=test_engine, class_=AsyncSession, expire_on_commit=False)
+
+    async with session_factory() as session:
+        user = User(email=f"user-{uuid.uuid4().hex[:10]}@example.com", password_hash="x")
+        session.add(user)
+        await session.commit()
+
+        repo = TokenUsageRepository(session)
+        original = repo._add_to_row
+        calls = 0
+
+        async def racing(*args):
+            nonlocal calls
+            matched = await original(*args)
+            calls += 1
+            if calls == 1:  # the other tab inserts today's row right after our UPDATE matched nothing
+                async with session_factory() as other:
+                    await TokenUsageRepository(other).increment_today(user.id, 1, 1)
+            return matched
+
+        repo._add_to_row = racing
+        row = await repo.increment_today(user.id, 10, 5)
+
+        assert (row.total_tokens, row.request_count) == (17, 2)
+        assert user.id is not None  # MissingGreenlet here if the session was rolled back and expired

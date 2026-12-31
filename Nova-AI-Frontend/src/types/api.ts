@@ -135,3 +135,15 @@ export interface ApiErrorShape {
   error?: string;
   fieldErrors?: Record<string, string>;
 }
+
+export interface MemoryRead {
+  id: number;
+  content: string;
+  created_at: string;
+}
+
+export interface MemoryListRead {
+  items: MemoryRead[];
+  max_items: number;
+  max_chars: number;
+}

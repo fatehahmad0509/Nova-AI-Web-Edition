@@ -26,12 +26,12 @@ async def test_daily_token_limit_blocks_second_request(client, unique_email, mon
 
     # FakeGroqService always reports 100 total tokens per call. Every
     # pre-flight estimate also carries chat_service's fixed system-prompt
-    # overhead (150 tokens, +60 for the history tool, on by default) on top of
-    # the ~1-token estimate for "Hi", so the limit needs enough headroom for
-    # that first check to pass (~211) while
+    # overhead (150 tokens, +60 for the history tool, +120 for the memory tool,
+    # both on by default) on top of the ~1-token estimate for "Hi", so the
+    # limit needs enough headroom for that first check to pass (~331) while
     # still being tight enough that the second call's cumulative usage (100
     # recorded + the second estimate) pushes it over budget.
-    monkeypatch.setitem(plans.TOKEN_LIMITS, "free", 260)
+    monkeypatch.setitem(plans.TOKEN_LIMITS, "free", 400)
 
     headers = await _auth_headers(client, unique_email)
 

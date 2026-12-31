@@ -6,6 +6,8 @@ import type {
   ConversationDetailRead,
   ConversationRead,
   LoginResponse,
+  MemoryListRead,
+  MemoryRead,
   MessageRead,
   TokenResponse,
   UsageRead,
@@ -51,6 +53,11 @@ interface AppState {
   usage: UsageRead | null;
   isLoadingUsage: boolean;
 
+  // Nova Memory (limits come from the API, never hard-coded)
+  memories: MemoryRead[];
+  memoryLimits: { maxItems: number; maxChars: number } | null;
+  isLoadingMemories: boolean;
+
   // Actions
   init: () => Promise<void>;
   /** Resolves true when 2FA is required (no session yet), false when signed in. */
@@ -68,6 +75,10 @@ interface AppState {
   sendMessage: (args: SendMessageArgs) => Promise<string>;
   deleteConversation: (id: string) => Promise<void>;
   updateProfileDetails: (details: string) => Promise<void>;
+  fetchMemories: () => Promise<void>;
+  addMemory: (content: string) => Promise<void>;
+  updateMemory: (id: number, content: string) => Promise<void>;
+  deleteMemory: (id: number) => Promise<void>;
   deleteAccount: (password: string, code?: string) => Promise<void>;
   requestAccountCode: (purpose: "password" | "delete") => Promise<void>;
   changePassword: (currentPassword: string, code: string, newPassword: string) => Promise<void>;
@@ -107,6 +118,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   usage: null,
   isLoadingUsage: false,
+
+  memories: [],
+  memoryLimits: null,
+  isLoadingMemories: false,
 
   init: async () => {
     const token = tokenStorage.getAccess();
@@ -171,6 +186,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Writes tokens and loads the user + conversations (shared by login and 2FA).
   startSession: async (accessToken, refreshToken) => {
     try {
+      // A previous session may have ended by expiry (no logout), so drop its memories.
+      set({ memories: [], memoryLimits: null });
       tokenStorage.set(accessToken, refreshToken);
 
       // Same parallelization as init(): fetch the profile and the
@@ -244,6 +261,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         conversations: [],
         conversationsInitialized: false,
         currentConversation: null,
+        memories: [],
+        memoryLimits: null,
       });
     }
   },
@@ -376,10 +395,58 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ user: data });
   },
 
+  fetchMemories: async () => {
+    const uid = get().user?.id;
+    set({ isLoadingMemories: true });
+    try {
+      const { data } = await api.get<MemoryListRead>("/users/me/memories");
+      // Ignore a late response if the user logged out or changed meanwhile.
+      if (get().user?.id !== uid) return;
+      set({ memories: data.items, memoryLimits: { maxItems: data.max_items, maxChars: data.max_chars } });
+    } finally {
+      set({ isLoadingMemories: false });
+    }
+  },
+
+  addMemory: async (content: string) => {
+    const uid = get().user?.id;
+    try {
+      const { data } = await api.post<MemoryRead>("/users/me/memories", { content });
+      if (get().user?.id !== uid) return; // session changed while the request was in flight
+      set((state) => ({ memories: [...state.memories, data] }));
+    } catch (err) {
+      // 409 may mean the list is full or changed elsewhere: resync the counter.
+      if ((err as ApiErrorShape).status === 409) await get().fetchMemories().catch(() => {});
+      throw err;
+    }
+  },
+
+  updateMemory: async (id: number, content: string) => {
+    const uid = get().user?.id;
+    try {
+      const { data } = await api.put<MemoryRead>(`/users/me/memories/${id}`, { content });
+      if (get().user?.id !== uid) return;
+      set((state) => ({ memories: state.memories.map((m) => (m.id === id ? data : m)) }));
+    } catch (err) {
+      if ((err as ApiErrorShape).status === 404) await get().fetchMemories().catch(() => {});
+      throw err;
+    }
+  },
+
+  deleteMemory: async (id: number) => {
+    try {
+      await api.delete(`/users/me/memories/${id}`);
+    } catch (err) {
+      // Already gone elsewhere: the goal is reached, just drop the stale row.
+      if ((err as ApiErrorShape).status !== 404) throw err;
+    }
+    set((state) => ({ memories: state.memories.filter((m) => m.id !== id) }));
+  },
+
   deleteAccount: async (password: string, code?: string) => {
     await api.delete("/users/me", { data: { password, code: code || undefined } });
     tokenStorage.clear();
-    set({ user: null, conversations: [], currentConversation: null });
+    set({ user: null, conversations: [], currentConversation: null, memories: [], memoryLimits: null });
   },
 
   requestAccountCode: async (purpose) => {

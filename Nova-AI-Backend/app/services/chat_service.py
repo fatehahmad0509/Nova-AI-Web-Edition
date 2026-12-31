@@ -15,12 +15,22 @@ Flow for POST /chat:
 import asyncio
 import uuid
 
-from app.core.exceptions import ForbiddenError, NotFoundError
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.core.exceptions import (
+    DuplicateMemoryError,
+    ForbiddenError,
+    MemoryDisabledError,
+    MemoryFullError,
+    NotFoundError,
+)
 from app.core.logging import get_logger
+from app.core.memory import MAX_MEMORY_CHARS, normalize_memory
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.user import User
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.memory_repository import MemoryRepository
 from app.repositories.message_repository import MessageRepository
 from app.schemas.conversation import ConversationRead
 from app.services.cache_service import CacheService, conversation_messages_key, user_conversations_key
@@ -48,6 +58,8 @@ class ChatService:
     # Extra fixed cost of the search_my_history schema + instruction paragraph.
     # Snippet tokens are not reserved up front; real usage is billed after.
     _HISTORY_TOOL_OVERHEAD_TOKENS = 60
+    # Extra fixed cost of the save_memory schema + instruction paragraph.
+    _MEMORY_TOOL_OVERHEAD_TOKENS = 120
 
     def __init__(
         self,
@@ -56,7 +68,9 @@ class ChatService:
         cache: CacheService,
         groq: GroqService,
         token_service: TokenService,
+        memory_repo: MemoryRepository,
     ):
+        self._memory_repo = memory_repo
         self._conversations = conversation_repo
         self._messages = message_repo
         self._cache = cache
@@ -154,14 +168,21 @@ class ChatService:
         # user's "about me" details (capped at GroqService's injection
         # limit) — include both so the daily-limit check isn't wildly more
         # optimistic than what actually gets billed.
+        # Memories are only loaded (and the save tool only offered) while the toggle is on.
+        memories = (
+            [(m.id, m.content) for m in await self._memory_repo.list_for_user(user.id)]
+            if user.remember_history
+            else None
+        )
         estimated_tokens = estimate_tokens_for_messages(
             *(m.content for m in history_for_llm),
             message_text,
             user.details[: GroqService.MAX_USER_CONTEXT_CHARS] if user.details else "",
+            *(f"#{i}: {text}" for i, text in memories or []),
         )
         estimated_tokens += self._FIXED_PROMPT_OVERHEAD_TOKENS
         if user.remember_history:
-            estimated_tokens += self._HISTORY_TOOL_OVERHEAD_TOKENS
+            estimated_tokens += self._HISTORY_TOOL_OVERHEAD_TOKENS + self._MEMORY_TOOL_OVERHEAD_TOKENS
         if image_bytes is not None:
             # Rough fixed allowance for image tokens; the authoritative count
             # still comes from Groq's own usage after the call.
@@ -194,6 +215,43 @@ class ChatService:
             async def history_search(query: str) -> list[dict]:
                 return await self._messages.search_user_history(user_id, query, exclude_ids)
 
+        save_memory = None
+        if user.remember_history:
+            memory_repo = self._memory_repo
+            user_id = user.id
+
+            # user_id is bound here; the model only supplies the fact and an optional id to replace.
+            async def save_memory(fact: str, replaces: int | None) -> dict:
+                try:
+                    content = normalize_memory(fact)
+                except ValueError:
+                    return {"error": f"too long, max {MAX_MEMORY_CHARS} chars, shorten"}
+                if not content:
+                    return {"error": "empty fact"}
+                if len(content) > MAX_MEMORY_CHARS:
+                    return {"error": f"too long, max {MAX_MEMORY_CHARS} chars, shorten"}
+                try:
+                    if replaces is None:
+                        try:
+                            return {"ok": True, "id": (await memory_repo.add(user_id, content, require_enabled=True)).id}
+                        except DuplicateMemoryError as exc:
+                            return {"ok": True, "id": exc.existing_id, "note": "already saved"}
+                    memory = await memory_repo.get_owned(user_id, replaces)
+                    if memory is None:
+                        return {"error": "unknown memory id"}
+                    return {"ok": True, "id": (await memory_repo.update(memory, content, require_enabled=True)).id}
+                except MemoryDisabledError:
+                    return {"error": "memory is turned off"}
+                except NotFoundError:
+                    return {"error": "unknown memory id"}
+                except MemoryFullError:
+                    return {"error": "memory full"}
+                except DuplicateMemoryError as exc:
+                    return {"error": f"duplicate of #{exc.existing_id}; delete or keep it"}
+                except SQLAlchemyError:
+                    await memory_repo.rollback()  # an aborted transaction would fail every later statement
+                    return {"error": "save failed"}
+
         try:
             reply = await self._groq.generate_reply(
                 history_for_llm,
@@ -204,6 +262,8 @@ class ChatService:
                 web_search_allowed=search_allowance > 0,
                 max_web_searches=search_allowance,
                 history_search=history_search,
+                memories=memories,
+                save_memory=save_memory,
             )
         except GroqServiceError as exc:
             if title_task is not None:
