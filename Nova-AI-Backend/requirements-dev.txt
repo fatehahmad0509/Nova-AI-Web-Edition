@@ -1,4 +1,4 @@
--r requirements.txt
+# Install requirements.txt first (hash-pinned); pip refuses to mix hashed and unhashed lines in one run.
 pytest==8.3.4
 pytest-asyncio==0.25.1
 aiosqlite==0.20.0
