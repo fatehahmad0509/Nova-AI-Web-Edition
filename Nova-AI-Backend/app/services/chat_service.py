@@ -136,18 +136,7 @@ class ChatService:
         """
         is_new_conversation = conversation_id is None
 
-        title_task: asyncio.Task[str | None] | None = None
-        if is_new_conversation:
-            # Naive truncation is the immediate title (never fails, no
-            # latency). A smart LLM-generated title is kicked off
-            # concurrently and, if it succeeds, overwrites this once the
-            # turn finishes — same idea as ChatGPT's auto-titling.
-            conversation = await self._conversations.create(
-                user_id=user.id, title=generate_title(message_text)
-            )
-            title_task = asyncio.create_task(self._groq.generate_title(message_text))
-        else:
-            conversation = await self._get_owned_conversation(conversation_id, user.id)
+        conversation = None if is_new_conversation else await self._get_owned_conversation(conversation_id, user.id)
 
         # Load history BEFORE saving the new user message, so it isn't duplicated.
         history = [] if is_new_conversation else await self._load_history(conversation.id)
@@ -188,6 +177,19 @@ class ChatService:
             # still comes from Groq's own usage after the call.
             estimated_tokens += 300
         await self._tokens.check_limit(user, estimated_tokens)
+
+        # Validation and the budget check are done; only now persist anything, so a
+        # rejected request cannot leave an empty conversation or an orphan task behind.
+        title_task: asyncio.Task[str | None] | None = None
+        if is_new_conversation:
+            # Naive truncation is the immediate title (never fails, no
+            # latency). A smart LLM-generated title is kicked off
+            # concurrently and, if it succeeds, overwrites this once the
+            # turn finishes — same idea as ChatGPT's auto-titling.
+            conversation = await self._conversations.create(
+                user_id=user.id, title=generate_title(message_text)
+            )
+            title_task = asyncio.create_task(self._groq.generate_title(message_text))
 
         user_message = await self._messages.create(
             conversation.id,
@@ -278,6 +280,11 @@ class ChatService:
                     # type only; keeps the original GroqServiceError as the one that propagates
                     logger.error("Usage record failed: %s", type(usage_exc).__name__)
             logger.error("Groq generation failed for conversation_id=%s", conversation.id)
+            # Undo the turn so the DB holds no unanswered user message / empty conversation.
+            await self._messages.delete(user_message)
+            if is_new_conversation:
+                await self._conversations.delete(conversation)
+            await self._invalidate(user.id, conversation.id)
             raise
 
         await self._tokens.record_usage(

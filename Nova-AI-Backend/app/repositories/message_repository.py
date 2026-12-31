@@ -75,6 +75,10 @@ class MessageRepository:
         await self._db.refresh(message)
         return message
 
+    async def delete(self, message: Message) -> None:
+        await self._db.delete(message)
+        await self._db.commit()
+
     async def list_for_conversation(self, conversation_id: uuid.UUID) -> list[Message]:
         result = await self._db.execute(
             select(Message)

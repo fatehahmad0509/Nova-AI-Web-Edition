@@ -226,3 +226,64 @@ async def test_web_search_disabled_after_daily_limit(client, unique_email, monke
     )
     assert sixth.status_code == 200
     assert sixth.json()["assistant_message"]["sources"] is None
+
+
+async def _db_counts(client):
+    from sqlalchemy import func, select
+
+    from app.models.conversation import Conversation
+    from app.models.message import Message
+
+    async with client.session_factory() as s:
+        c = (await s.execute(select(func.count()).select_from(Conversation))).scalar_one()
+        m = (await s.execute(select(func.count()).select_from(Message))).scalar_one()
+    return c, m
+
+
+async def test_rejected_image_leaves_no_conversation(client, unique_email):
+    headers = await _auth_headers(client, unique_email)
+    r = await client.post(
+        "/chat",
+        json={"message": "Hi", "image_base64": "@@@", "image_mime_type": "image/png"},
+        headers=headers,
+    )
+    assert r.status_code == 400
+    assert await _db_counts(client) == (0, 0)
+    assert (await client.get("/chat/conversations", headers=headers)).json() == []
+
+
+async def test_token_limit_leaves_no_conversation(client, unique_email, monkeypatch):
+    from app.core import plans
+
+    headers = await _auth_headers(client, unique_email)
+    monkeypatch.setitem(plans.TOKEN_LIMITS, "free", 10)
+    r = await client.post("/chat", json={"message": "Hi"}, headers=headers)
+    assert r.status_code == 429
+    assert await _db_counts(client) == (0, 0)
+
+
+async def test_groq_failure_rolls_back_turn(client, unique_email):
+    from app.main import app
+    from app.services.groq_service import GroqServiceError, get_groq_service
+    from tests.conftest import FakeGroqService
+
+    class Boom(FakeGroqService):
+        async def generate_reply(self, *a, **k):
+            raise GroqServiceError("x")
+
+    headers = await _auth_headers(client, unique_email)
+    first = await client.post("/chat", json={"message": "first"}, headers=headers)
+    cid = first.json()["conversation_id"]
+    try:
+        app.dependency_overrides[get_groq_service] = lambda: Boom()
+        existing = await client.post("/chat", json={"conversation_id": cid, "message": "second"}, headers=headers)
+        assert existing.status_code == 502
+        fresh = await client.post("/chat", json={"message": "new"}, headers=headers)
+        assert fresh.status_code == 502
+    finally:
+        app.dependency_overrides[get_groq_service] = lambda: FakeGroqService()
+
+    detail = await client.get(f"/chat/conversations/{cid}", headers=headers)
+    assert await _db_counts(client) == (1, 2)
+    assert [m["role"] for m in detail.json()["messages"]] == ["user", "assistant"]
+    assert len((await client.get("/chat/conversations", headers=headers)).json()) == 1
